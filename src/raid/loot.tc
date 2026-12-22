@@ -1,0 +1,239 @@
+// Things to search: the containers built into the landmarks, crates from the
+// sky, what machines leave behind and what raiders drop when they die. What is
+// inside is decided the first time somebody looks.
+
+declare global "boxes": dict;             // "x y z" -> tier, for built-in containers
+declare global "boxHas": dict;            // key -> [entries]
+declare global "boxAt": dict[num];        // key -> tick it was filled
+declare global "piles": dict;             // key -> [loc, [display, hitbox], kind, title, tick]
+declare global "pileNext": num;
+declare global "doors": list;             // [x1, y1, z1, x2, y2, z2] of shut vaults
+declare global "open %uuid": str;         // key of what they are searching
+declare global "looked %uuid": dict[num];
+
+/** One random entry for a tier: 1 common, 2 military, 3 rare, 4 supply drop. */
+function rollEntry(tier: num): str {
+    if (tier >= 2 && num.randomd(0, 1) < 0.1 + 0.05 * tier) {
+        line g = num.random(1, 7);
+        if (tier == 2 && g == 6) {
+            g = 3;
+        }
+        return (gunIds()[g] as str) + ":1:" + num.random(0, gunStat(g, 3));
+    }
+    line w: list[num] = [];
+    line sum = 0;
+    line all = itemWeights();
+    line rare = itemRarity();
+    repeat (line i to all.len()) {
+        line v = all[i] as num;
+        line r = rare[i] as num;
+        if (tier == 2) {
+            v = v * ([0.5, 1.3, 1.4, 1, 0.6])[r];
+        } else if (tier == 3) {
+            v = v * ([0.08, 0.8, 2.6, 3.6, 4])[r];
+        } else if (tier == 4) {
+            v = v * ([0, 0.2, 2, 6, 9])[r];
+        } else if (r >= 4) {
+            v = v * 0.4;
+        }
+        w.append(v);
+        sum += v;
+    }
+    line at = num.randomd(0, sum);
+    line n = 1;
+    while (n < w.len() && at > (w[n] as num)) {
+        at -= w[n] as num;
+        n += 1;
+    }
+    line kind: str = itemKinds()[n] as str;
+    line count = 1;
+    if (kind == "ammo") {
+        count = num.random(num.ceil((itemStacks()[n] as num) * 0.15), num.ceil((itemStacks()[n] as num) * 0.55));
+    } else if (kind == "part" && (rare[n] as num) <= 2) {
+        count = num.random(1, 3);
+    }
+    return (itemIds()[n] as str) + ":" + count;
+}
+
+function fillBox(tier: num): list[str] {
+    line out: list[str] = [];
+    repeat (num.random(2, 3) + num.floor(tier / 2)) {
+        out.append(rollEntry(tier));
+    }
+    return out;
+}
+
+/** Leave a pile of things on the ground. kind: a model to show, "wreck" for none. */
+function pileAt(at: loc, things: list[str], kind: str, title: str) {
+    global "pileNext" += 1;
+    line n = global "pileNext";
+    line key = "pile %var(n)";
+    line ents: list[str] = [];
+    if (kind != "wreck") {
+        game.spawnItemDisplay(loc(at.x, at.y + 0.5, at.z), item("paper").setModel("ll:" + kind));
+        lastEntity.setDisplayBrightness(8, 15);
+        ents.append(lastEntity.uuid);
+    }
+    global "piles"[key] = [loc(at.x, at.y, at.z), ents, kind, title, now()];
+    global "boxHas"[key] = things;
+}
+
+function dropPile(key: str) {
+    if (global "piles".hasKeys(key)) {
+        line p: list = global "piles"[key] as list;
+        removeEnts(p[2] as list[str]);
+        global "piles".remove(key);
+        global "boxHas".remove(key);
+    }
+}
+
+/** What the player is reaching for: a key, or "" for nothing. */
+function reachFor(): str {
+    line eye: loc = default.eyeLocation;
+    line hit: loc = game.raycast(eye, 4.2, blockCollision="Solid blocks");
+    line d = dist3(eye, hit);
+    line best: str = "";
+    line close = 1.5;
+    for (line k, line v of global "piles") {
+        line p: list = v as list;
+        line at: loc = p[1] as loc;
+        // how far the line of sight passes from the pile
+        line t = num.clamp((at.x - eye.x) * facing(eye).x + (at.y + 0.4 - eye.y) * facing(eye).y + (at.z - eye.z) * facing(eye).z, 0, 4.2);
+        line off = dist3(ahead(eye, t), loc(at.x, at.y + 0.4, at.z));
+        if (off < close) {
+            close = off;
+            best = k;
+        }
+    }
+    if (best != "") {
+        return best;
+    }
+    if (d < 4.15) {
+        line b: loc = ahead(eye, d + 0.06);
+        line x = num.floor(b.x);
+        line y = num.floor(b.y);
+        line z = num.floor(b.z);
+        if (global "boxes".hasKeys("%var(x) %var(y) %var(z)")) {
+            return "%var(x) %var(y) %var(z)";
+        }
+        line m: str = game.getBlockMaterial(b) as str;
+        if (m == "lectern") {
+            return "lectern";
+        }
+        if (m == "lodestone") {
+            return "vault";
+        }
+    }
+    return "";
+}
+
+/** Search something. The first look takes a moment. */
+process searchBox(key: str) {
+    line tier = 1;
+    line title: str = "Salvage";
+    line at: loc = global "at %uuid";
+    if (global "piles".hasKeys(key)) {
+        line p: list = global "piles"[key] as list;
+        title = p[4] as str;
+        at = p[1] as loc;
+    } else {
+        tier = global "boxes"[key] as num;
+        title = (["Salvage", "Military case", "Sealed case"])[tier] as str;
+        if (global "boxAt".hasKeys(key)) {
+            // emptied boxes fill again after twelve minutes
+            if (now() - global "boxAt"[key] > 14400) {
+                global "boxHas".remove(key);
+            }
+        }
+        if (!global "boxHas".hasKeys(key)) {
+            global "boxHas"[key] = fillBox(tier);
+            global "boxAt"[key] = now();
+        }
+    }
+    global "open %uuid" = key;
+    hear("loot_open", at, 24, 0.7, 0);
+    if (!global "looked %uuid".hasKeys(key)) {
+        global "looked %uuid"[key] = 1;
+        task(default.uuid, "open", 1);
+        line e: loc = at;
+        repeat (line i to 3 + tier * 2) {
+            if (dist3(global "at %uuid", e) > 6 && i > 1) {
+                return;
+            }
+            if (i % 2 == 1) {
+                hear("loot_search", at, 14, 0.5, 0);
+            }
+            note("<#F0A840>Searching" + (".").repeat(i % 4));
+            wait(4);
+        }
+    }
+    openMenu("loot", title);
+}
+
+/** Every now and then: clear away old piles. */
+function tidyPiles() {
+    for (line k, line v of global "piles") {
+        line p: list = v as list;
+        line age = now() - (p[5] as num);
+        line empty = 1;
+        for (line e of global "boxHas"[k] as list) {
+            if ((e as str) != "") {
+                empty = 0;
+            }
+        }
+        if (age > 18000 || (empty == 1 && age > 60)) {
+            dropPile(k);
+        }
+    }
+}
+
+/** Open the vault in front with a card. */
+function openVault() {
+    line eye: loc = default.eyeLocation;
+    line hit: loc = game.raycast(eye, 5, blockCollision="Solid blocks");
+    repeat (line i to global "doors".len()) {
+        line d: list[num] = global "doors"[i] as list[num];
+        if (num.abs(hit.x - (d[1] + d[4]) / 2) < 4 && num.abs(hit.z - (d[3] + d[6]) / 2) < 4 && num.abs(hit.y - d[2]) < 6) {
+            if (countOf("keycard") == 0) {
+                note("<#DE4230>Locked. It wants a vault card");
+                inside("ui_deny", 0.6);
+                return;
+            }
+            spend("keycard", 1);
+            hear("lift_door", hit, 60, 1, 0);
+            line y = d[5];
+            while (y >= d[2]) {
+                game.setRegion(item("air"), loc(d[1], y, d[3]), loc(d[4], y, d[6]));
+                y -= 1;
+                wait(7);
+            }
+            global "doors".remove(i);
+            botNoise(hit, 45);
+            return;
+        }
+    }
+}
+
+/** Find the containers and vault doors of a site just placed. */
+function findBoxes(kind: str, turn: num, x: num, y: num, z: num) {
+    for (line s of buildLoot(kind, turn).split(";")) {
+        line p = (s as str).split(",");
+        if (p.len() >= 4) {
+            line bx = x + num.parse(p[1] as str);
+            line by = y + num.parse(p[2] as str);
+            line bz = z + num.parse(p[3] as str);
+            global "boxes"["%var(bx) %var(by) %var(bz)"] = num.parse(p[4] as str);
+        }
+    }
+    line door = buildDoor(kind, turn);
+    if (door != "") {
+        line p = door.split(",");
+        line d: list[num] = [];
+        line o: list[num] = [x, y, z, x, y, z];
+        repeat (line i to 6) {
+            d.append(num.parse(p[i] as str) + (o[i] as num));
+        }
+        global "doors".append(d);
+        game.setRegion(item("lodestone"), loc(d[1], d[2], d[3]), loc(d[4], d[5], d[6]));
+    }
+}

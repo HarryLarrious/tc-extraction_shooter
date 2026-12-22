@@ -1,0 +1,212 @@
+// The bag: a list of strings, drawn into the player's inventory. Nothing the
+// client does to its inventory counts; every click comes here (hub/menus.tc).
+
+/** Entry n of the catalogue for an id, 0 if it is a gun or nothing. */
+function itemNo(id: str): num { return itemIds().find(id); }
+function gunNo(id: str): num { return gunIds().find(id); }
+
+function rarityColour(r: num): str {
+    return (["#D8D4C4", "#8FD18A", "#6FB7E8", "#C792EA", "#F2A83C"])[num.clamp(r, 1, 5)] as str;
+}
+
+function stackOf(id: str): num {
+    line n = itemNo(id);
+    if (n == 0) {
+        return 1;
+    }
+    return itemStacks()[n] as num;
+}
+
+function nameOfItem(id: str): str {
+    line g = gunNo(id);
+    if (g > 0) {
+        return gunNames()[g] as str;
+    }
+    return itemNames()[itemNo(id)] as str;
+}
+
+/** What the trader pays for one. */
+function worthOf(id: str): num {
+    line g = gunNo(id);
+    if (g > 0) {
+        return num.floor((gunCosts()[g] as num) * 0.4);
+    }
+    return itemWorth()[itemNo(id)] as num;
+}
+
+function colourOf(id: str): str {
+    line g = gunNo(id);
+    if (g > 0) {
+        return rarityColour(num.floor((gunCosts()[g] as num) / 1100) + 1);
+    }
+    return rarityColour(itemRarity()[itemNo(id)] as num);
+}
+
+/** The item a slot shows. note: an extra line under it, "" for none. */
+function drawEntry(e: str, note: str): item {
+    if (e == "") {
+        return item("air");
+    }
+    line id = part(e, ":", 1);
+    line count = partNum(e, ":", 2);
+    line it: item = item("paper").setModel("ll:" + id);
+    it = it.setName(mini("<!i><" + colourOf(id) + ">" + nameOfItem(id)));
+    line g = gunNo(id);
+    line lore: list[txt] = [];
+    if (g > 0) {
+        line s: list = gunSpecs()[g] as list;
+        line dmg = s[1] as num;
+        line pel = s[11] as num;
+        line rpm = num.round(1200 / (s[2] as num));
+        line mag = s[3] as num;
+        line left = partNum(e, ":", 3);
+        lore.append(mini("<!i><#8A8A80>" + (gunKinds()[g] as str)));
+        if (pel > 1) {
+            lore.append(mini("<!i><#B8B4A4>Damage <#E8E2D0>%var(dmg) x %var(pel)"));
+        } else {
+            lore.append(mini("<!i><#B8B4A4>Damage <#E8E2D0>%var(dmg)"));
+        }
+        lore.append(mini("<!i><#B8B4A4>Rounds a minute <#E8E2D0>%var(rpm)"));
+        lore.append(mini("<!i><#B8B4A4>Magazine <#E8E2D0>%var(left) / %var(mag)"));
+        lore.append(mini("<!i><#B8B4A4>Takes <#E8E2D0>" + nameOfItem(gunAmmo()[g] as str)));
+        it = it.setModelDataNumbers(0);
+    } else {
+        lore.append(mini("<!i><#8A8A80>" + (itemNotes()[itemNo(id)] as str)));
+        it = it.setStackSize(num.clamp(count, 1, 99));
+        it = it.setMaxStackSize(99);
+    }
+    line w = worthOf(id) * num.max(1, count);
+    lore.append(mini("<!i><#F0A840>" + w + " <#8A8A80>marks"));
+    if (note != "") {
+        lore.append(mini("<!i>" + note));
+    }
+    return it.setLore(lore);
+}
+
+/** Slots this player's bag has. */
+function bagSize(): num { return 18 + 9 * num.min(2, saved "pack %uuid"); }
+
+function shutSlot(): item {
+    return item("paper").setModel("ll:blank").setName(mini("<!i><#6A6A64>A bigger pack opens this"));
+}
+
+function drawSlot(i: num) {
+    if (i > bagSize()) {
+        default.setItemInSlot(shutSlot(), i);
+        return;
+    }
+    default.setItemInSlot(drawEntry(saved "bag %uuid"[i] as str, ""), i);
+}
+
+function drawBag() {
+    repeat (line i to 36) {
+        drawSlot(i);
+    }
+    global "frame %uuid" = -1;
+}
+
+/** Make sure a list has n slots. */
+function padded(l: list[str], n: num): list[str] {
+    line out: list[str] = l;
+    while (out.len() < n) {
+        out.append("");
+    }
+    return out;
+}
+
+/** Put `count` of an entry into a list of slots from..upto. Returns what didn't fit. */
+function pour(slots: list[str], e: str, from: num, upto: num): list {
+    line out: list[str] = slots;
+    line id = part(e, ":", 1);
+    line left = partNum(e, ":", 2);
+    line most = stackOf(id);
+    line i = from;
+    while (i <= upto && left > 0 && most > 1) {
+        line here = out[i] as str;
+        if (part(here, ":", 1) == id) {
+            line has = partNum(here, ":", 2);
+            line put = num.min(left, most - has);
+            if (put > 0) {
+                out[i] = id + ":" + (has + put);
+                left -= put;
+            }
+        }
+        i += 1;
+    }
+    i = from;
+    while (i <= upto && left > 0) {
+        if ((out[i] as str) == "") {
+            if (gunNo(id) > 0) {
+                out[i] = e;
+                left = 0;
+            } else {
+                line put = num.min(left, most);
+                out[i] = id + ":" + put;
+                left -= put;
+            }
+        }
+        i += 1;
+    }
+    return [out, left];
+}
+
+/** Into the bag. Guns go to the gun slots first. Returns how many didn't fit. */
+function take(e: str): num {
+    line id = part(e, ":", 1);
+    line got: list = [saved "bag %uuid", 1];
+    if (gunNo(id) > 0) {
+        got = pour(saved "bag %uuid", e, 1, 2);
+        if ((got[2] as num) > 0) {
+            got = pour(saved "bag %uuid", e, 10, bagSize());
+        }
+    } else {
+        got = pour(saved "bag %uuid", e, 3, bagSize());
+    }
+    saved "bag %uuid" = got[1] as list[str];
+    drawBag();
+    return got[2] as num;
+}
+
+function countOf(id: str): num {
+    line n = 0;
+    for (line e of saved "bag %uuid") {
+        if (part(e as str, ":", 1) == id) {
+            n += partNum(e as str, ":", 2);
+        }
+    }
+    return n;
+}
+
+/** Take up to n of an id out of the bag. Returns how many there were. */
+function spend(id: str, n: num): num {
+    line left = n;
+    repeat (line i to 36) {
+        line e = saved "bag %uuid"[i] as str;
+        if (left > 0 && part(e, ":", 1) == id) {
+            line has = partNum(e, ":", 2);
+            line use = num.min(has, left);
+            left -= use;
+            if (has - use <= 0) {
+                saved "bag %uuid"[i] = "";
+            } else {
+                saved "bag %uuid"[i] = id + ":" + (has - use);
+            }
+            drawSlot(i);
+        }
+    }
+    return n - left;
+}
+
+function bagWorth(): num {
+    line w = 0;
+    for (line e of saved "bag %uuid") {
+        if ((e as str) != "") {
+            w += worthOf(part(e as str, ":", 1)) * num.max(1, partNum(e as str, ":", 2));
+        }
+    }
+    return w;
+}
+
+function shieldMax(): num {
+    return ([0, 40, 70, 100])[saved "plate %uuid" + 1] as num;
+}

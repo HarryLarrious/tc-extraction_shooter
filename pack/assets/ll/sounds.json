@@ -34,6 +34,15 @@
    }
   ]
  },
+ "amb_rain_muffled": {
+  "sounds": [
+   {
+    "name": "ll:amb_rain_muffled",
+    "attenuation_distance": 16,
+    "stream": true
+   }
+  ]
+ },
  "amb_storm": {
   "sounds": [
    {
@@ -43,10 +52,28 @@
    }
   ]
  },
+ "amb_storm_muffled": {
+  "sounds": [
+   {
+    "name": "ll:amb_storm_muffled",
+    "attenuation_distance": 16,
+    "stream": true
+   }
+  ]
+ },
  "amb_wind": {
   "sounds": [
    {
     "name": "ll:amb_wind",
+    "attenuation_distance": 16,
+    "stream": true
+   }
+  ]
+ },
+ "amb_wind_muffled": {
+  "sounds": [
+   {
+    "name": "ll:amb_wind_muffled",
     "attenuation_distance": 16,
     "stream": true
    }

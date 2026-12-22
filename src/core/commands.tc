@@ -1,25 +1,133 @@
+// For everybody: @pack, @hub. For builders of the plot:
+//   @hubbuild        put the Cistern up (once)
+//   @gen [seed]      make a new surface; @halt stops it
+//   @sites           place the landmarks of this seed again
+//   @tiles i j i2 j2 clear and rebuild some tiles of 16 blocks
+//   @state           how it is going, and what the server feels of it
+//   @tp x y z [yaw pitch], @go NAME, @raid, @sky KIND, @bot KIND, @give ID [n], @coins N, @clear
+
 playerevent command {
     line w = event.commandArguments;
     line cmd: str = w[1] as str;
+    if (cmd == "pack") {
+        sendPack();
+        return;
+    } else if (cmd == "hub" && global "place %uuid" == "hub") {
+        default.teleport(hubSpawn());
+        return;
+    }
+    if (!default.hasPlotPermission(permission="Developer or builder")) {
+        return;
+    }
+    line a: str = "";
+    if (w.len() >= 2) {
+        a = w[2] as str;
+    }
     if (cmd == "gen") {
         line s = num.random(1, 60000);
-        if (w.len() >= 2) { s = num.parse(w[2] as str); }
+        if (a != "") {
+            s = num.parse(a);
+        }
         start buildWorld(s);
-    } else if (cmd == "tp") {
-        default.teleport(loc(num.parse(w[2] as str), num.parse(w[3] as str), num.parse(w[4] as str), num.parse(w[6] as str), num.parse(w[5] as str)));
-        default.setToCreativeMode();
-        default.setFlying(flying="Enable");
-    } else if (cmd == "state") {
-        line a = global "worldState";
-        line b = global "worldDone";
-        line c = game.cpuUsage;
-        line d = global "sites";
-        line ms = num.round(global "tickMs" * 10) / 10;
-        line rate = num.round(global "genRate");
-        default.sendMessage("STATE %var(a) %var(b) cpu %var(c) tick %var(ms)ms rate %var(rate)");
-        if (w.len() >= 2) { default.sendMessage("SITES %var(d)"); }
     } else if (cmd == "halt") {
         global "worldId" += 1;
         global "worldState" = "none";
+    } else if (cmd == "sites") {
+        start againSites();
+    } else if (cmd == "tiles" && w.len() >= 5) {
+        start someTiles(num.parse(a), num.parse(w[3] as str), num.parse(w[4] as str), num.parse(w[5] as str));
+    } else if (cmd == "hubbuild") {
+        start buildHub();
+    } else if (cmd == "state") {
+        line b = global "worldState";
+        line c = num.round(global "worldDone" * 1000) / 10;
+        line ms = num.round(global "tickMs" * 10) / 10;
+        line rate = num.round(global "genRate");
+        line n = global "bots".len();
+        line cpu = num.round(game.cpuUsage * 10) / 10;
+        default.sendMessage("STATE world %var(b) %var(c)% tick %var(ms)ms rate %var(rate) bots %var(n) cpu %var(cpu)");
+    } else if (cmd == "tp") {
+        line y = 0;
+        line p = 0;
+        if (w.len() >= 6) {
+            y = num.parse(w[5] as str);
+            p = num.parse(w[6] as str);
+        }
+        default.teleport(loc(num.parse(a), num.parse(w[3] as str), num.parse(w[4] as str), p, y));
+        default.setToCreativeMode();
+        default.setFlying(flying="Enable");
+    } else if (cmd == "go") {
+        for (line s of global "sites") {
+            line t: list = s as list;
+            if ((t[1] as str) == a) {
+                default.teleport(loc((t[2] as num) + 34, (t[3] as num) + 24, (t[4] as num) + 34, 28, 135));
+                default.setToCreativeMode();
+                default.setFlying(flying="Enable");
+            }
+        }
+    } else if (cmd == "raid") {
+        start deploy();
+    } else if (cmd == "sky") {
+        global "sky" = a;
+        global "skyEnds" = now() + 12000;
+        dressSky();
+    } else if (cmd == "bot") {
+        line k = botKinds().find(a);
+        line h: loc = ahead(loc(default.location.x, default.location.y, default.location.z, 0, default.location.yaw), 10);
+        line g = groundAt(h.x, h.z, h.y, 6, 12);
+        if (k > 0 && g > -900) {
+            makeBot(k, h.x, g, h.z, default.location.yaw + 180);
+        }
+    } else if (cmd == "clear") {
+        line l: list[num] = [];
+        for (line b of global "bots") {
+            l.append(b);
+        }
+        for (line b of l) {
+            dropBot(b as num);
+        }
+    } else if (cmd == "give") {
+        line n = 1;
+        if (w.len() >= 3) {
+            n = num.parse(w[3] as str);
+        }
+        line e: str = a + ":%var(n)";
+        if (gunNo(a) > 0) {
+            e = a + ":1:" + gunStat(gunNo(a), 3);
+        }
+        take(e);
+        reGrip();
+    } else if (cmd == "coins") {
+        saved "coins %uuid" = num.parse(a);
     }
+}
+
+process againSites() {
+    global "worldState" = "building";
+    global "genRate" = 2500;
+    planWorld();
+    buildSites(1);
+    global "worldState" = "ready";
+    allPlayers.sendMessage(mini("<#78E28C>Landmarks are up"));
+}
+
+process buildHub() {
+    global "genRate" = 2500;
+    global "tickMs" = 50;
+    line o = hubAt();
+    placeBuild("hub", 0, o);
+    allPlayers.sendMessage(mini("<#78E28C>The Cistern is up"));
+}
+
+process someTiles(i1: num, j1: num, i2: num, j2: num) {
+    global "genRate" = 2500;
+    line me = global "worldId";
+    for (line j of range(j1, j2)) {
+        for (line i of range(i1, i2)) {
+            saved "tileTop"[tileKey(i as num, j as num)] = 150;
+            buildTile(i as num, j as num, me);
+            wait(1);
+        }
+    }
+    allPlayers.sendMessage(mini("<#78E28C>Tiles done"));
 }

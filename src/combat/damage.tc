@@ -1,0 +1,237 @@
+// Harm, mending and death. Minecraft's own health is never touched.
+
+/** Hurt a raider. `by` is a UUID, or "" for a machine. */
+function hurt(id: str, amount: num, by: str, how: str) {
+    if (global "place %var(id)" != "raid" || amount <= 0) {
+        return;
+    }
+    line left = amount;
+    line sh = global "sh %var(id)";
+    line where: loc = global "at %var(id)";
+    if (sh > 0) {
+        line soak = num.min(sh, left);
+        sh -= soak;
+        left -= soak * 0.9;
+        global "sh %var(id)" = sh;
+        if (sh <= 0) {
+            hear("shield_break", where, 30, 0.9, 0);
+        }
+    }
+    global "hp %var(id)" = global "hp %var(id)" - num.max(0, left);
+    global "lastHurt %var(id)" = now();
+    select playersByName(id);
+    selected.playSound(csnd("ll:hurt", num.randomd(0.9, 1.1), num.clamp(amount / 30, 0.35, 0.9)));
+    selected.sendHurtAnimation();
+    select reset;
+    if (global "hp %var(id)" <= 0) {
+        global "place %var(id)" = "moving";
+        select playersByName(id);
+        perselected {
+            start fallen(by, how);
+        }
+        select reset;
+    }
+}
+
+/** Dead: the bag stays where they fell, and they wake up in the hub. */
+process fallen(by: str, how: str) {
+    line spot: loc = global "at %uuid";
+    line name: str = "%default";
+    line things: list[str] = [];
+    keepMag();
+    repeat (line i to 36) {
+        line e = saved "bag %uuid"[i] as str;
+        if (e != "") {
+            things.append(e);
+        }
+        saved "bag %uuid"[i] = "";
+    }
+    if (things.len() > 0) {
+        pileAt(spot, things, "tomb", name + "'s pack");
+        global "grave %uuid" = spot;
+    }
+    if (by != "" && by != default.uuid) {
+        global "kills %var(by)" += 1;
+        saved "xp %var(by)" += 60;
+        tell(by, "<#F0A840>+60 <#8A8A80>raider down");
+        select playersByName(by);
+        selected.playSound(csnd("ll:kill_mark", 1, 0.8));
+        select reset;
+    }
+    announce("<#8A8A80>" + name + " was lost to " + how);
+    saved "pack %uuid" = 0;
+    saved "plate %uuid" = 0;
+    default.closeInventory();
+    default.setToSpectatorMode();
+    inside("sting_lose", 0.9);
+    inside("ear_ring", 0.4);
+    default.sendTitle(mini("<#DE4230><b>LOST"), mini("<#B8B4A4>" + how + " <#8A8A80>- everything you carried is still up there"), 70, 6, 20);
+    wait(90);
+    toHub();
+}
+
+function heal(amount: num) {
+    global "hp %uuid" = num.min(100, global "hp %uuid" + amount);
+    lookThrough();
+}
+
+/** What a held supply takes and does. 0 if this isn't one. */
+function supplyTime(id: str): num {
+    if (id == "bandage") { return 44; }
+    if (id == "medkit") { return 90; }
+    if (id == "stim") { return 24; }
+    if (id == "shield_cell") { return 50; }
+    return 0;
+}
+
+function startUse(id: str) {
+    line why: str = "";
+    if ((id == "bandage" || id == "medkit") && global "hp %uuid" >= 100) {
+        why = "Nothing to mend";
+    }
+    if (id == "shield_cell" && shieldMax() == 0) {
+        why = "No plate to charge";
+    } else if (id == "shield_cell" && global "sh %uuid" >= shieldMax()) {
+        why = "Shield is full";
+    }
+    if (why != "") {
+        note("<#8A8A80>" + why);
+        return;
+    }
+    global "useFrom %uuid" = now();
+    global "use %uuid" = now() + supplyTime(id);
+    if (id == "shield_cell") {
+        hear("shield_up", global "at %uuid", 14, 0.5, 0);
+    } else {
+        hear("cloth", global "at %uuid", 10, 0.6, 0);
+    }
+    pace_();
+}
+
+/** Every tick while something is being used. */
+function useTick() {
+    if (global "use %uuid" == 0) {
+        return;
+    }
+    line e = saved "bag %uuid"[global "slot %uuid"] as str;
+    line id = part(e, ":", 1);
+    line whole = supplyTime(id);
+    if (whole == 0) {
+        global "use %uuid" = 0;
+        pace_();
+        return;
+    }
+    line done = num.floor((now() - global "useFrom %uuid") / whole * 20);
+    note("<#78E28C>" + ("|").repeat(done) + "<#4A4A46>" + ("|").repeat(num.max(0, 20 - done)));
+    if (now() < global "use %uuid") {
+        return;
+    }
+    global "use %uuid" = 0;
+    spend(id, 1);
+    if (id == "bandage") {
+        heal(35);
+    } else if (id == "medkit") {
+        heal(100);
+    } else if (id == "stim") {
+        global "stim %uuid" = now() + 240;
+    } else {
+        global "sh %uuid" = num.min(shieldMax(), global "sh %uuid" + 50);
+    }
+    inside("heal", 0.7);
+    pace_();
+}
+
+/** An explosion that hurts raiders and machines. by: who threw it, "" a machine. */
+function explode(at: loc, radius: num, dmg: num, by: str, how: str) {
+    allPlayers.displayParticleEffect(par("Explosion Emitter"), at);
+    allPlayers.displayParticleSphere(par("Large Smoke"), at, radius * 0.4);
+    allPlayers.displayParticleSphere(par("Flame"), at, radius * 0.3);
+    hear("explode_small", at, 420, 1, 2);
+    for (line p of raiders()) {
+        line id: str = p as str;
+        line h: loc = global "at %var(id)";
+        line d = dist3(loc(h.x, h.y + 0.9, h.z), at);
+        if (d < radius) {
+            if (clear(at, loc(h.x, h.y + 1.2, h.z)) == 1) {
+                hurt(id, dmg * (1 - 0.75 * d / radius), by, how);
+                if (d < radius * 0.6) {
+                    select playersByName(id);
+                    selected.playSound(csnd("ll:ear_ring", 1, 0.5));
+                    select reset;
+                }
+            }
+        }
+    }
+    if (by != "") {
+        for (line b of global "bots") {
+            line n = b as num;
+            line v: vec = global "botAt %var(n)";
+            line d = num.max(0, dist3(loc(v.x, v.y, v.z), at) - global "botSize %var(n)" * 0.4);
+            if (d < radius) {
+                hitBot(n, dmg * 1.5 * (1 - 0.7 * d / radius), 0, loc(v.x, v.y, v.z), by);
+            }
+        }
+        botNoise(at, 90);
+    }
+}
+
+/** Throw a grenade or a screamer: an arc worked out tick by tick. */
+process throwIt(id: str) {
+    line me: str = default.uuid;
+    line eye: loc = default.eyeLocation;
+    line f = facing(eye);
+    line p: loc = loc(eye.x + f.x * 0.7, eye.y + f.y * 0.7 - 0.1, eye.z + f.z * 0.7);
+    line v = vec(f.x * 1.05, f.y * 1.05 + 0.22, f.z * 1.05);
+    game.spawnItemDisplay(p, item("paper").setModel("ll:" + id));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayScale(0.45, 0.45, 0.45);
+    lastEntity.setDisplayTeleportDuration(1);
+    hear("cloth", p, 10, 0.6, 0);
+    line t = 0;
+    line rest = 0;
+    line fuse = 46;
+    if (id == "lure") {
+        fuse = 180;
+    }
+    while (t < fuse) {
+        t += 1;
+        if (rest == 0) {
+            v.y = v.y - 0.055;
+            line sp = v.len();
+            line q: loc = loc(p.x + v.x, p.y + v.y, p.z + v.z);
+            line hit: loc = game.raycast(towards(p, q), sp, blockCollision="Solid blocks");
+            if (dist3(p, hit) < sp - 0.05) {
+                // bounce: which way depends on what is open next to it
+                hear("hit_metal", hit, 18, 0.35, 0);
+                line side: item = game.getBlockMaterial(loc(p.x + v.x, p.y, p.z), returnValue="Item");
+                line front: item = game.getBlockMaterial(loc(p.x, p.y, p.z + v.z), returnValue="Item");
+                if (side.isSolid()) {
+                    v.x = v.x * -0.4;
+                } else if (front.isSolid()) {
+                    v.z = v.z * -0.4;
+                } else {
+                    v = vec(v.x * 0.55, num.abs(v.y) * 0.32, v.z * 0.55);
+                    if (sp < 0.16) {
+                        rest = 1;
+                    }
+                }
+            } else {
+                p = q;
+            }
+            select entitiesByName(ent);
+            selectedEntity.teleport(loc(p.x, p.y + 0.1, p.z));
+            select reset;
+        }
+        if (id == "lure" && t > 20 && t % 30 == 0) {
+            hear("howler_cry", p, 140, 0.7, 2);
+            botNoise(p, 80);
+        }
+        wait(1);
+    }
+    removeEnts([ent]);
+    if (id == "frag") {
+        explode(p, 6.5, 95, me, "a grenade");
+    } else {
+        allPlayers.displayParticleEffect(par("Large Smoke"), p);
+    }
+}

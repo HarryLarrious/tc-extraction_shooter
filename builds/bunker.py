@@ -1,0 +1,56 @@
+# Vault Marrow: a shelter under a mound, with one door that wants a card.
+b.fill(ellipsoid((0, -1, -2), (23, 13, 20)).rough(1.0, 5, seed=2), {"dirt": 2, "coarse_dirt": 2, "stone": 2, "andesite": 1})
+b.paint(ellipsoid((0, -1, -2), (25, 15, 22)), {"grass_block": 4, "moss_block": 2, "coarse_dirt": 1}, faces="top")
+b.box(-13, 0, -13, 13, 6, 9, CONCD)
+b.carve(box(-12, 1, -12, 12, 4, 8))
+b.box(-12, 0, -12, 12, 0, 8, "polished_andesite")
+b.box(-13, 6, 9, 13, 8, 10, CONC)
+b.box(-4, 0, 9, 4, 6, 13, CONC)
+b.carve(box(-2, 1, 9, 2, 4, 22) | box(-4, 1, 14, 4, 9, 22))
+b.box(-5, 6, 9, 5, 6, 14, "yellow_concrete")
+for x in range(-5, 6, 2):
+    b.set(x, 6, 14, "black_concrete")
+b.box(-3, 1, 13, -3, 4, 13, "iron_block")
+b.box(3, 1, 13, 3, 4, 13, "iron_block")
+# rooms
+b.box(-12, 1, 1, 12, 4, 1, CONC)
+b.carve(box(-2, 1, 1, 1, 3, 1))
+b.box(-5, 1, -12, -5, 4, 1, CONC)
+b.box(5, 1, -12, 5, 4, 1, CONC)
+b.carve(box(-5, 1, -3, -5, 3, -2) | box(5, 1, -3, 5, 3, -2))
+b.box(-4, 1, -7, 4, 4, -7, "polished_deepslate")
+b.box(-1, 1, -7, 1, 3, -7, "lodestone")          # the vault door
+b.box(-2, 1, -7, -2, 4, -7, "yellow_concrete")
+b.box(2, 1, -7, 2, 4, -7, "yellow_concrete")
+b.box(-4, 0, -12, 4, 0, -8, "waxed_copper_grate")
+b.set(-3, 1, -11, "yellow_shulker_box")
+b.set(3, 1, -11, "yellow_shulker_box")
+b.set(0, 1, -11, "yellow_shulker_box")
+b.set(-3, 1, -9, "gray_shulker_box")
+b.set(3, 1, -9, "gray_shulker_box")
+b.set(0, 4, -10, "waxed_copper_bulb|lit=true")
+for x in (-11, -8):                              # bunks, stores, a generator
+    for z in (-11, -8, -5):
+        b.box(x, 1, z, x + 1, 1, z, "spruce_slab|type=bottom")
+        b.box(x, 3, z, x + 1, 3, z, "spruce_slab|type=bottom")
+b.set(-6, 1, -11, "barrel|facing=up")
+for z in range(-12, 0, 3):
+    b.box(11, 1, z, 11, 3, z, "bookshelf")
+    b.box(12, 1, z + 1, 12, 2, z + 1, random.choice(["barrel|facing=up", "stripped_spruce_wood"]))
+b.set(9, 1, -11, "gray_shulker_box")
+b.fill(cylinder(8, -6, 1, 3, 1.6), "waxed_exposed_copper")
+b.box(-11, 1, 7, -7, 1, 7, "spruce_slab|type=top")
+b.set(-11, 2, 7, "lantern")
+b.set(10, 1, 6, "crafting_table")
+b.set(11, 1, 6, "barrel|facing=up")
+for x in (-8, 0, 8):
+    b.set(x, 4, 5, "waxed_copper_bulb|lit=true")
+for x in (-9, 9):
+    b.set(x, 4, -6, "lantern|hanging=true")
+b.fill(cylinder(-9, -4, 7, 15, 1), "polished_deepslate_wall")
+b.set(-9, 16, -4, "iron_trapdoor")
+b.box(6, 7, -6, 6, 19, -6, "lightning_rod")
+for x in (-6, 6):
+    b.box(x, 1, 14, x + (1 if x > 0 else -1), 1, 18, "sandstone")
+    b.box(x, 2, 14, x + (1 if x > 0 else -1), 2, 17, "sandstone_slab|type=bottom")
+crates(8, 15, rare=True)

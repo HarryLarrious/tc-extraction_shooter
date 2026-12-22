@@ -1,0 +1,801 @@
+// What the machines notice and do about it. They see (a cone, blocked by walls,
+// shorter when you crouch or it is dark), and they hear (botNoise: shots, running
+// feet, lifts). One that notices goes to look; one that sees you fights, each kind
+// in its own way:
+//
+//   Skitter   rushes, circles, leaps
+//   Howler    stays back and screams: everything in earshot comes
+//   Harrier   orbits above and fires bursts; break a fan and it falls
+//   Warden    plated walker with two rail guns; its core is on its back
+//   Bastion   the same idea the size of a house, with rockets
+
+declare global "mood %var(n)": num;       // 0 wandering, 1 looking, 2 fighting
+declare global "foe %var(n)": str;
+declare global "spot %var(n)": vec;       // where it is heading
+declare global "moodEnds %var(n)": num;
+declare global "ready_ %var(n)": num;     // next attack
+declare global "burst %var(n)": num;
+declare global "burstAt %var(n)": num;
+declare global "leap %var(n)": num;       // ticks into a leap, -1 none
+declare global "leapV %var(n)": vec;
+declare global "turnBias %var(n)": num;
+declare global "home %var(n)": vec;
+declare global "still %var(n)": num;      // 1 a practice target
+declare global "by %var(n)": str;         // who hit it last
+declare global "seen %var(n)": num;       // tick it last saw its foe
+declare global "rockets %var(n)": num;
+
+function initBrain(n: num) {
+    global "mood %var(n)" = 0;
+    global "foe %var(n)" = "";
+    line p: vec = global "botAt %var(n)";
+    global "spot %var(n)" = p;
+    global "home %var(n)" = p;
+    global "moodEnds %var(n)" = 0;
+    global "ready_ %var(n)" = now() + 40;
+    global "burst %var(n)" = 0;
+    global "burstAt %var(n)" = 0;
+    global "leap %var(n)" = -1;
+    global "leapV %var(n)" = vec(0, 0, 0);
+    global "turnBias %var(n)" = num.random(0, 1) * 2 - 1;
+    global "still %var(n)" = 0;
+    global "by %var(n)" = "";
+    global "seen %var(n)" = 0;
+    global "rockets %var(n)" = 0;
+}
+
+/** Something at `at` could be heard this far: machines in range go to look. */
+function botNoise(at: loc, reach: num) {
+    for (line b of global "bots") {
+        line n = b as num;
+        if (global "mood %var(n)" < 2 && global "still %var(n)" == 0) {
+            line p: vec = global "botAt %var(n)";
+            line x = p.x - at.x;
+            line z = p.z - at.z;
+            line r = reach * botStat(global "botKind %var(n)", 6);
+            if (x * x + z * z < r * r) {
+                lookInto(n, vec(at.x + num.randomd(-4, 4), at.y, at.z + num.randomd(-4, 4)));
+            }
+        }
+    }
+}
+
+function lookInto(n: num, at: vec) {
+    if (global "mood %var(n)" == 0) {
+        line p: vec = global "botAt %var(n)";
+        hear("machine_chatter", loc(p.x, p.y, p.z), 40, 0.6, 0);
+    }
+    global "mood %var(n)" = 1;
+    global "spot %var(n)" = at;
+    global "moodEnds %var(n)" = now() + 300;
+}
+
+/** Can machine n see this raider? */
+function sees(n: num, id: str): num {
+    line k = global "botKind %var(n)";
+    line p: vec = global "botAt %var(n)";
+    line h: loc = global "at %var(id)";
+    line reach = botStat(k, 5);
+    if (global "sky" == "night" || global "sky" == "storm") {
+        reach = reach * 0.7;
+    }
+    if (global "low %var(id)" == 1) {
+        reach = reach * 0.62;
+    }
+    line x = h.x - p.x;
+    line z = h.z - p.z;
+    line d = num.root(x * x + z * z);
+    if (d > reach) {
+        return 0;
+    }
+    if (global "mood %var(n)" < 2 && d > 5) {
+        line off = num.abs(wrap(num.atan2(0 - x, z) - global "botHead %var(n)"));
+        if (off > 65) {
+            return 0;
+        }
+    }
+    line lift = 0.3;
+    if (k >= 4) {
+        lift = 1;
+    }
+    return clear(loc(p.x, p.y + lift, p.z), loc(h.x, h.y + 1.3, h.z));
+}
+
+/** Look round for somebody to fight. */
+function notice(n: num) {
+    line best = 9999;
+    line who: str = "";
+    line p: vec = global "botAt %var(n)";
+    for (line r of raiders()) {
+        line id: str = r as str;
+        line h: loc = global "at %var(id)";
+        line d = dist3(loc(p.x, p.y, p.z), h);
+        if (d < best) {
+            if (sees(n, id) == 1) {
+                best = d;
+                who = id;
+            }
+        }
+    }
+    if (who != "") {
+        if (global "mood %var(n)" != 2) {
+            alert(n);
+        }
+        global "mood %var(n)" = 2;
+        global "foe %var(n)" = who;
+        global "seen %var(n)" = now();
+        line h: loc = global "at %var(who)";
+        global "spot %var(n)" = vec(h.x, h.y, h.z);
+    } else if (global "mood %var(n)" == 2 && now() - global "seen %var(n)" > 120) {
+        global "mood %var(n)" = 1;          // lost them: go to where they were
+        global "moodEnds %var(n)" = now() + 260;
+    } else if (global "mood %var(n)" == 1 && now() > global "moodEnds %var(n)") {
+        global "mood %var(n)" = 0;
+        global "spot %var(n)" = global "home %var(n)";
+    }
+    setEye(n, num.max(0, 1 - num.floor(global "mood %var(n)" / 2)));
+}
+
+function alert(n: num) {
+    line p: vec = global "botAt %var(n)";
+    line at: loc = loc(p.x, p.y, p.z);
+    line k = global "botKind %var(n)";
+    global "ready_ %var(n)" = now() + ([16, 24, 26, 34, 50])[k] as num;
+    global "botKick %var(n)" = vec(num.randomd(-0.2, 0.2), 0, num.randomd(-0.2, 0.2));
+    if (k == 3) {
+        hear("drone_alert", at, 70, 0.8, 2);
+    } else if (k == 4) {
+        hear("warden_alert", at, 130, 1, 2);
+    } else if (k == 5) {
+        hear("bastion_horn", at, 380, 1, 2);
+    } else {
+        hear("skitter_alert", at, 60, 0.8, 2);
+    }
+}
+
+/** Turn towards a yaw by at most `most` degrees. */
+function turnTo(from: num, want: num, most: num): num {
+    return wrap(from + num.clamp(wrap(want - from), 0 - most, most));
+}
+
+/** One step of a walker (2 ticks) towards x, z at a share of its speed. Goes
+    round what it can't climb. Returns 1 if it moved. */
+function walkTo(n: num, x: num, z: num, share: num, face: num): num {
+    line k = global "botKind %var(n)";
+    line p: vec = global "botAt %var(n)";
+    line dx = x - p.x;
+    line dz = z - p.z;
+    line far = num.root(dx * dx + dz * dz);
+    line vel: vec = global "botVel %var(n)";
+    if (far < 0.8) {
+        global "botVel %var(n)" = vel * 0.6;
+        return 0;
+    }
+    line want = num.atan2(0 - dx, dz);
+    line speed = botStat(k, 3) / 20 * share;
+    line climb = 1.3;
+    line room = 0.8;
+    if (k >= 4) {
+        climb = 2.2;
+        room = 1.8;
+    }
+    if (k == 5) {
+        climb = 3.2;
+        room = 3.2;
+    }
+    line base = global "botGround %var(n)";
+    line bias = global "turnBias %var(n)";
+    for (line a of [0, 40, -40, 80, -80, 125, -125]) {
+        line yaw = want + (a as num) * bias;
+        line sx = 0 - num.sin(yaw);
+        line sz = num.cos(yaw);
+        line g = groundAt(p.x + sx * (room + speed * 4), p.z + sz * (room + speed * 4), base, climb + 0.4, climb + 2.2);
+        if (g > -900 && g - base < climb && g > waterY() - 1.5) {
+            if ((a as num) < 0) {
+                global "turnBias %var(n)" = 0 - bias;
+            }
+            // ease towards the way it wants to go, and turn the body with it
+            line to_ = vec(sx * speed, 0, sz * speed);
+            vel = vel + (to_ - vel) * 0.22;
+            line turn = yaw;
+            if (face > -900) {
+                turn = face;
+            }
+            global "botYaw %var(n)" = turnTo(global "botYaw %var(n)", turn, botStat(k, 4) / 10);
+            global "botVel %var(n)" = vel;
+            p.x = p.x + vel.x * 2;
+            p.z = p.z + vel.z * 2;
+            global "botAt %var(n)" = p;
+            return 1;
+        }
+    }
+    global "botVel %var(n)" = vel * 0.4;
+    global "turnBias %var(n)" = 0 - bias;
+    return 0;
+}
+
+/** Everything one machine does in 2 ticks. */
+function botThink(n: num) {
+    line t = now();
+    line k = global "botKind %var(n)";
+    if (global "botDead %var(n)" > 0) {
+        dying(n, t - global "botDead %var(n)");
+        return;
+    }
+    if (global "still %var(n)" == 1) {
+        walkLegs(n);
+        drawBot(n);
+        return;
+    }
+    if ((t + n * 4) % 12 < 2) {
+        notice(n);
+    }
+    line mood = global "mood %var(n)";
+    line p: vec = global "botAt %var(n)";
+    line spot: vec = global "spot %var(n)";
+    line headTo = global "botYaw %var(n)";
+    line tipTo = 0;
+    line foe: str = global "foe %var(n)";
+    line dist = 999;
+    line see = 0;
+    if (mood == 2) {
+        if (global "place %var(foe)" == "raid") {
+            line h: loc = global "at %var(foe)";
+            if (t - global "seen %var(n)" < 16) {
+                see = 1;
+                spot = vec(h.x, h.y, h.z);
+                global "spot %var(n)" = spot;
+            }
+            line x = spot.x - p.x;
+            line z = spot.z - p.z;
+            dist = num.root(x * x + z * z);
+            headTo = num.atan2(0 - x, z);
+            tipTo = 0 - num.atan2(spot.y + 1.1 - p.y, num.max(0.5, dist));
+        } else {
+            global "mood %var(n)" = 1;
+            global "moodEnds %var(n)" = t + 100;
+            mood = 1;
+        }
+    }
+    if (mood == 0) {
+        // a slow round of its own patch, stopping to look about
+        line x = spot.x - p.x;
+        line z = spot.z - p.z;
+        if (x * x + z * z < 4 || t > global "moodEnds %var(n)") {
+            line hm: vec = global "home %var(n)";
+            line a = num.randomd(0, 360);
+            line r = num.randomd(4, 26);
+            global "spot %var(n)" = vec(hm.x + num.cos(a) * r, hm.y, hm.z + num.sin(a) * r);
+            global "moodEnds %var(n)" = t + num.random(120, 340);
+        }
+        headTo = global "botYaw %var(n)" + num.sin(t * 1.3 + n * 40) * 50;
+    } else if (mood == 1) {
+        headTo = global "botYaw %var(n)" + num.sin(t * 3.4 + n * 40) * 70;
+    }
+    if (k == 3) {
+        flyBot(n, mood, see, dist, spot);
+    } else if (global "leap %var(n)" >= 0) {
+        leaping(n, foe);
+    } else {
+        line pause = 0;
+        if (mood == 0 && num.sin(t * 0.9 + n * 77) > 0.35) {
+            pause = 1;                       // stands and listens
+        }
+        if (mood == 2) {
+            fight(n, k, see, dist, spot, foe);
+        } else if (pause == 1) {
+            global "botVel %var(n)" = global "botVel %var(n)" * 0.6;
+        } else {
+            walkTo(n, spot.x, spot.z, 0.42 + mood * 0.3, -999);
+        }
+        walkLegs(n);
+    }
+    line rate = botStat(k, 4) / 7;
+    if (k >= 4) {
+        // the head can only turn so far from the body
+        line yaw = global "botYaw %var(n)";
+        headTo = yaw + num.clamp(wrap(headTo - yaw), -115, 115);
+        rate = rate * 1.15;
+    }
+    global "botHead %var(n)" = turnTo(global "botHead %var(n)", headTo, rate);
+    line tip = global "botTip %var(n)";
+    global "botTip %var(n)" = tip + num.clamp(num.clamp(tipTo, -48, 40) - tip, -7, 7);
+    drawBot(n);
+}
+
+function fight(n: num, k: num, see: num, dist: num, spot: vec, foe: str) {
+    line t = now();
+    line p: vec = global "botAt %var(n)";
+    line bias = global "turnBias %var(n)";
+    line face = num.atan2(p.x - spot.x, spot.z - p.z);
+    if (k == 1) {
+        // rush in a curve, spring from six blocks
+        if (see == 1 && dist < 6.5 && dist > 1.6 && t > global "ready_ %var(n)") {
+            line air = 11;
+            global "leap %var(n)" = 0;
+            global "leapV %var(n)" = vec((spot.x - p.x) / air, (spot.y + 0.9 - p.y) / air + 0.034 * air, (spot.z - p.z) / air);
+            hear("leap", loc(p.x, p.y, p.z), 30, 0.8, 0);
+            return;
+        }
+        line a = face + 32 * bias * num.min(1, dist / 14);
+        walkTo(n, p.x - num.sin(a) * 6, p.z + num.cos(a) * 6, 1, -999);
+        return;
+    }
+    if (k == 2) {
+        // keep away, and scream
+        if (t > global "ready_ %var(n)" && see == 1) {
+            global "ready_ %var(n)" = t + 260;
+            global "botDipV %var(n)" += 0.12;
+            line at: loc = loc(p.x, p.y + 1, p.z);
+            hear("howler_cry", at, 240, 1, 2);
+            allPlayers.displayParticleSphere(par("Sonic Boom"), at, 0.5);
+            for (line b of global "bots") {
+                line o = b as num;
+                if (o != n && global "mood %var(o)" < 2 && global "still %var(o)" == 0) {
+                    line q: vec = global "botAt %var(o)";
+                    if ((q - p).len() < 95) {
+                        lookInto(o, spot);
+                    }
+                }
+            }
+            if (raidBots(spot, 70) < 9) {
+                callHelp(spot);
+            }
+            return;
+        }
+        line a = face;
+        if (dist < 15) {
+            a = face + 180;
+        } else if (dist < 24) {
+            a = face + 95 * bias;
+        }
+        walkTo(n, p.x - num.sin(a) * 6, p.z + num.cos(a) * 6, 0.9, face);
+        if (see == 1 && dist < 3) {
+            bite(n, foe, 6);
+        }
+        return;
+    }
+    // walkers: close in, stand, shoot
+    line stand = 17;
+    if (k == 5) {
+        stand = 30;
+    }
+    if (global "burst %var(n)" > 0) {
+        global "botVel %var(n)" = global "botVel %var(n)" * 0.7;
+        if (t >= global "burstAt %var(n)") {
+            global "burst %var(n)" -= 1;
+            global "burstAt %var(n)" = t + 3;
+            line side = (global "burst %var(n)" % 2) * 2 - 1;
+            botShot(n, k, foe, side);
+        }
+        global "botYaw %var(n)" = turnTo(global "botYaw %var(n)", face, botStat(k, 4) / 16);
+        return;
+    }
+    if (see == 1 && t > global "ready_ %var(n)" && num.abs(wrap(global "botHead %var(n)" - face)) < 12) {
+        if (k == 5 && global "rockets %var(n)" < t && dist > 12) {
+            global "rockets %var(n)" = t + 240;
+            global "ready_ %var(n)" = t + 60;
+            repeat (line i to 5) {
+                start rocket(p.x, p.y + 3.4, p.z, spot.x + num.randomd(-5, 5), spot.y, spot.z + num.randomd(-5, 5), i * 7);
+            }
+            return;
+        }
+        line shots = 8;
+        if (k == 5) {
+            shots = 14;
+        }
+        global "burst %var(n)" = shots;
+        global "burstAt %var(n)" = t + 18;       // the whine before it: time to get behind something
+        global "ready_ %var(n)" = t + 96;
+        hear("spinup", loc(p.x, p.y, p.z), 60, 0.9, 0);
+        return;
+    }
+    if (dist < 4.5 && see == 1 && t > global "ready_ %var(n)" - 60) {
+        // too close: it stamps
+        global "ready_ %var(n)" = t + 60;
+        global "botDipV %var(n)" += 0.3;
+        explode(loc(p.x, global "botGround %var(n)" + 0.3, p.z), 5.5, 26, "", "a machine's foot");
+        return;
+    }
+    if (dist > stand || see == 0) {
+        walkTo(n, spot.x, spot.z, 1, -999);
+    } else if (dist < stand * 0.6) {
+        walkTo(n, p.x * 2 - spot.x, p.z * 2 - spot.z, 0.7, face);
+    } else {
+        line a = face + 90 * bias;
+        walkTo(n, p.x - num.sin(a) * 5, p.z + num.cos(a) * 5, 0.5, face);
+    }
+}
+
+/** In the air: a thrown body, legs trailing, until it lands or bites. */
+function leaping(n: num, foe: str) {
+    line p: vec = global "botAt %var(n)";
+    line v: vec = global "leapV %var(n)";
+    line age = global "leap %var(n)";
+    repeat (2) {
+        v.y = v.y - 0.068;
+        line hit: loc = game.raycast(towards(loc(p.x, p.y, p.z), loc(p.x + v.x * 2, p.y, p.z + v.z * 2)), 0.9, blockCollision="Solid blocks");
+        if (dist3(loc(p.x, p.y, p.z), hit) > 0.85) {
+            p.x = p.x + v.x;
+            p.z = p.z + v.z;
+        }
+        p.y = p.y + v.y;
+    }
+    global "leapV %var(n)" = v;
+    global "leap %var(n)" = age + 2;
+    global "botAt %var(n)" = p;
+    global "botUp %var(n)" = (global "botUp %var(n)" + vec(0 - v.x, 0.6 + v.y, 0 - v.z) * 0.4).setLength(1);
+    line high = botStat(1, 7);
+    line feet: list[vec] = [];
+    repeat (line i to 4) {
+        line f = restFoot(1, i, vec(p.x - v.x * 2.4, p.y - high * 0.45, p.z - v.z * 2.4), global "botYaw %var(n)");
+        feet.append(f);
+    }
+    global "botFeet %var(n)" = feet;
+    if (global "place %var(foe)" == "raid" && age > 3) {
+        line h: loc = global "at %var(foe)";
+        if (dist3(loc(p.x, p.y, p.z), loc(h.x, h.y + 0.9, h.z)) < 1.5) {
+            bite(n, foe, botStat(1, 17));
+            global "leapV %var(n)" = vec(v.x * -0.4, 0.12, v.z * -0.4);
+            global "leap %var(n)" = 200;
+        }
+    }
+    line g = groundAt(p.x, p.z, p.y - high * 0.5, 1.2, 1.4);
+    if ((g > -900 && v.y < 0 && p.y - g < high) || (age > 60 && age < 200) || age > 230) {
+        if (g > -900) {
+            global "botGround %var(n)" = g;
+        }
+        global "leap %var(n)" = -1;
+        global "botVel %var(n)" = vec(0, 0, 0);
+        global "botDipV %var(n)" = 0.14;
+        global "ready_ %var(n)" = now() + 34;
+        global "turnBias %var(n)" = 0 - global "turnBias %var(n)";
+        line steps: list[num] = [];
+        repeat (line i to 4) {
+            line f = restFoot(1, i, vec(p.x, global "botGround %var(n)", p.z), global "botYaw %var(n)");
+            feet[i] = f;
+            steps.append(-1);
+        }
+        global "botFeet %var(n)" = feet;
+        global "botGoal %var(n)" = feet;
+        global "botStep %var(n)" = steps;
+        hear("skitter_step", loc(p.x, p.y, p.z), 30, 0.9, 0);
+    }
+}
+
+function bite(n: num, foe: str, dmg: num) {
+    if (now() < global "burstAt %var(n)") {
+        return;
+    }
+    global "burstAt %var(n)" = now() + 14;
+    line h: loc = global "at %var(foe)";
+    hear("zap", h, 34, 0.9, 0);
+    allPlayers.displayParticleSphere(par("Electric Spark"), loc(h.x, h.y + 1, h.z), 0.5);
+    hurt(foe, dmg, "", "a " + nameOfBot(global "botKind %var(n)"));
+}
+
+/** Two ticks of flight: springs towards a place in the air, banking as it goes. */
+function flyBot(n: num, mood: num, see: num, dist: num, spot: vec) {
+    line t = now();
+    line p: vec = global "botAt %var(n)";
+    line v: vec = global "botVel %var(n)";
+    line bias = global "turnBias %var(n)";
+    line g = groundAt(p.x, p.z, p.y, 0.5, 24);
+    if (g < -900) {
+        g = p.y - 9;
+    }
+    line wantY = g + 6.5 + num.sin(t * 4 + n * 50) * 0.5;
+    line gx = spot.x;
+    line gz = spot.z;
+    line face = num.atan2(p.x - spot.x, spot.z - p.z);
+    if (mood == 2) {
+        line a = num.atan2(p.z - spot.z, p.x - spot.x) + 26 * bias;
+        gx = spot.x + num.cos(a) * 13;
+        gz = spot.z + num.sin(a) * 13;
+        wantY = num.max(wantY, spot.y + 7);
+    }
+    line d = vec(gx - p.x, 0, gz - p.z);
+    line far = d.len();
+    line top = botStat(3, 3) / 20 * (0.5 + mood * 0.25);
+    if (far > 0.5) {
+        d = d * (num.min(1, far / 5) * top / far);
+    } else {
+        d = vec(0, 0, 0);
+    }
+    d.y = num.clamp((wantY - p.y) * 0.12, -0.3, 0.3);
+    v = v + (d - v) * 0.16;
+    // don't fly into things
+    line hit: loc = game.raycast(towards(loc(p.x, p.y, p.z), loc(p.x + v.x * 9, p.y, p.z + v.z * 9)), 2.6, blockCollision="Solid blocks");
+    if (dist3(loc(p.x, p.y, p.z), hit) < 2.5) {
+        v = vec(v.x * -0.3, 0.24, v.z * -0.3);
+        global "turnBias %var(n)" = 0 - bias;
+    }
+    p = p + v * 2;
+    global "botAt %var(n)" = p;
+    global "botVel %var(n)" = v;
+    line kick: vec = global "botKick %var(n)";
+    line up: vec = global "botUp %var(n)";
+    line want = vec((d.x - v.x * 0.2) * 3.4 + kick.x, 1, (d.z - v.z * 0.2) * 3.4 + kick.z).setLength(1);
+    global "botUp %var(n)" = (up + (want - up) * 0.3).setLength(1);
+    global "botKick %var(n)" = kick * 0.7;
+    global "botSpin %var(n)" = (global "botSpin %var(n)" + 74) % 360;
+    if (mood < 2 && far > 1) {
+        face = num.atan2(0 - v.x, v.z);
+    }
+    global "botYaw %var(n)" = turnTo(global "botYaw %var(n)", face, 14);
+    if (t % 20 < 2) {
+        hear("drone_loop", loc(p.x, p.y, p.z), 46, 0.5, 0);
+    }
+    if (mood == 2) {
+        if (global "burst %var(n)" > 0) {
+            if (t >= global "burstAt %var(n)") {
+                global "burst %var(n)" -= 1;
+                global "burstAt %var(n)" = t + 3;
+                botShot(n, 3, global "foe %var(n)", 0);
+            }
+        } else if (see == 1 && t > global "ready_ %var(n)" && dist < 42) {
+            global "burst %var(n)" = 4;
+            global "burstAt %var(n)" = t + 8;
+            global "ready_ %var(n)" = t + 52;
+        }
+    }
+}
+
+/** A machine's bullet. It aims where you were; moving across it is what saves you. */
+function botShot(n: num, k: num, foe: str, side: num) {
+    if (global "place %var(foe)" != "raid") {
+        return;
+    }
+    line p: vec = global "botAt %var(n)";
+    line size = botStat(k, 11);
+    line hx = headAxes(global "botHead %var(n)", global "botTip %var(n)");
+    line m: list = botMounts()[k] as list;
+    line ax = botAxes(n);
+    line gun = p + ((ax[2] as vec) * (m[1] as num) + (ax[3] as vec) * (m[2] as num)) * size;
+    line out = 1.15;
+    line wide = 0.41;
+    if (k == 5) {
+        out = 1.45;
+        wide = 0.82;
+    }
+    if (k == 3) {
+        out = 0.75;
+        gun = p - (ax[2] as vec) * 0.25;
+    }
+    gun = gun + (hx[3] as vec) * (out * size) + (hx[1] as vec) * (side * wide * size) - (hx[2] as vec) * (0.05 * size);
+    line from: loc = loc(gun.x, gun.y, gun.z);
+    line h: loc = global "at %var(foe)";
+    line aimAt: loc = towards(from, loc(h.x, h.y + 1.0, h.z));
+    line spread = 1.5 + global "speed %var(foe)" * 13;
+    if (global "low %var(foe)" == 1) {
+        spread += 0.9;
+    }
+    if (global "sky" == "storm") {
+        spread += 1;
+    }
+    line turn = num.randomd(0, 360);
+    line off = spread * num.root(num.randomd(0, 1));
+    aimAt = loc(from.x, from.y, from.z, aimAt.pitch + num.sin(turn) * off, aimAt.yaw + num.cos(turn) * off);
+    line f = facing(aimAt);
+    line wall: loc = game.raycast(aimAt, 90, blockCollision="Solid blocks");
+    line reach = dist3(from, wall);
+    line hit: str = "";
+    line flat = f.x * f.x + f.z * f.z;
+    for (line r of raiders()) {
+        line id: str = r as str;
+        line q: loc = global "at %var(id)";
+        line t = ((q.x - from.x) * f.x + (q.z - from.z) * f.z) / num.max(0.01, flat);
+        if (t > 0 && t < reach) {
+            line ox = q.x - from.x - f.x * t;
+            line oz = q.z - from.z - f.z * t;
+            line y = from.y + f.y * t - q.y;
+            if (ox * ox + oz * oz < 0.14 && y > 0 && y < 1.85 - 0.35 * global "low %var(id)") {
+                reach = t;
+                hit = id;
+            }
+        }
+    }
+    allPlayers.displayParticleRay(par("Flame"), from, vec(f.x * reach, f.y * reach, f.z * reach), 1.7);
+    allPlayers.displayParticleEffect(par("Lava"), from);
+    hear("machine_shot", from, 180, 0.8, 2);
+    whip(from, ahead(aimAt, reach), "");
+    global "botKick %var(n)" = global "botKick %var(n)" + (hx[3] as vec) * -0.05;
+    if (hit != "") {
+        hurt(hit, botStat(k, 17), "", "a " + nameOfBot(k));
+    } else {
+        allPlayers.displayParticleEffect(par("Smoke"), ahead(aimAt, reach - 0.1));
+    }
+}
+
+/** A rocket on a high arc. Where it will land is marked first. */
+process rocket(x: num, y: num, z: num, tx: num, ty: num, tz: num, late: num) {
+    wait(late);
+    line g = groundAt(tx, tz, ty, 8, 14);
+    if (g < -900) {
+        g = ty;
+    }
+    hear("rocket", loc(x, y, z), 200, 1, 2);
+    game.spawnItemDisplay(loc(x, y, z), item("paper").setModel("ll:rocket"));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayTeleportDuration(1);
+    lastEntity.setDisplayScale(1.6, 1.6, 1.6);
+    line whole = 44;
+    repeat (line i to whole) {
+        line s = i / whole;
+        line px = x + (tx - x) * s;
+        line pz = z + (tz - z) * s;
+        line py = y + (g - y) * s + num.sin(s * 180) * 17;
+        line at: loc = loc(px, py, pz);
+        select entitiesByName(ent);
+        selectedEntity.teleport(at);
+        select reset;
+        allPlayers.displayParticleEffect(par("Large Smoke"), at);
+        allPlayers.displayParticleEffect(par("Flame"), at);
+        if (i % 6 == 0) {
+            allPlayers.displayParticleCircle(par("Flame"), loc(tx, g + 0.2, tz), 4);
+        }
+        wait(1);
+    }
+    removeEnts([ent]);
+    explode(loc(tx, g + 0.4, tz), 5, 42, "", "a Bastion's rocket");
+}
+
+function nameOfBot(k: num): str { return (["Skitter", "Howler", "Harrier", "Warden", "Bastion"])[k] as str; }
+
+/** Hit machine n. */
+function hitBot(n: num, dmg: num, weak: num, at: loc, by: str) {
+    if (global "botDead %var(n)" > 0) {
+        return;
+    }
+    line k = global "botKind %var(n)";
+    line real = dmg * (1 - botStat(k, 2));
+    if (weak == 1) {
+        real = dmg * 2.2;
+        allPlayers.displayParticleSphere(par("Lava"), at, 0.15);
+        hear("hit_weak", at, 60, 0.8, 0);
+    } else {
+        allPlayers.displayParticleSphere(par("Electric Spark"), at, 0.12);
+        hear("hit_metal", at, 50, 0.6, 0);
+    }
+    select playersByName(by);
+    selected.playSound(csnd("ll:hit_mark", 1 + weak * 0.25, 0.6));
+    select reset;
+    global "by %var(n)" = by;
+    line p: vec = global "botAt %var(n)";
+    line push = (p - vec(at.x, p.y, at.z)) * (num.min(0.5, dmg / botStat(k, 1) * 3));
+    global "botKick %var(n)" = global "botKick %var(n)" + push;
+    if (global "still %var(n)" == 1) {
+        return;
+    }
+    global "botHp %var(n)" -= real;
+    if (global "mood %var(n)" < 2) {
+        line h: loc = global "at %var(by)";
+        global "mood %var(n)" = 1;
+        global "spot %var(n)" = vec(h.x, h.y, h.z);
+        global "moodEnds %var(n)" = now() + 400;
+        global "botHead %var(n)" = num.atan2(p.x - h.x, h.z - p.z);
+    }
+    if (global "botHp %var(n)" <= 0) {
+        killBot(n, k, by);
+    }
+}
+
+function killBot(n: num, k: num, by: str) {
+    line p: vec = global "botAt %var(n)";
+    line at: loc = loc(p.x, p.y, p.z);
+    global "botDead %var(n)" = now();
+    hear("part_break", at, 110, 1, 2);
+    hear("servo_die", at, 60, 0.9, 0);
+    allPlayers.displayParticleSphere(par("Large Smoke"), at, 0.6);
+    if (k >= 4) {
+        hear("explode_big", at, 480, 1, 2);
+        allPlayers.displayParticleEffect(par("Explosion Emitter"), at);
+    }
+    setEye(n, 1);
+    saved "xp %var(by)" += botStat(k, 18);
+    global "kills %var(by)" += 1;
+    select playersByName(by);
+    selected.playSound(csnd("ll:kill_mark", 1, 0.7));
+    select reset;
+    tell(by, "<#F0A840>+" + botStat(k, 18) + " <#8A8A80>" + nameOfBot(k) + " down");
+    task(by, "kill" + k, 1);
+    // what is left of it can be searched
+    line things: list[str] = ["scrap:" + num.random(1, 3)];
+    if (k <= 3) {
+        if (num.randomd(0, 1) < 0.5) { things.append("wiring:" + num.random(1, 2)); }
+        if (num.randomd(0, 1) < 0.35) { things.append("servo:1"); }
+        if (num.randomd(0, 1) < 0.3) { things.append("circuit:1"); }
+        if (num.randomd(0, 1) < 0.16) { things.append("harrow_core:1"); }
+        if (num.randomd(0, 1) < 0.4) { things.append("ammo_light:" + num.random(8, 22)); }
+    } else if (k == 4) {
+        things = ["warden_core:1", "servo:2", "alloy:" + num.random(1, 2), "ammo_heavy:" + num.random(10, 24), "optic:1", "harrow_core:1"];
+    } else {
+        things = ["bastion_core:1", "warden_core:1", "alloy:4", "optic:2", "fuel_cell:2", "plate3:1", "ammo_heavy:40"];
+    }
+    line g = global "botGround %var(n)";
+    if (k == 3) {
+        g = groundAt(p.x, p.z, p.y, 0.5, 40);
+        if (g < -900) {
+            g = p.y - 6;
+        }
+    }
+    pileAt(loc(p.x, g, p.z), things, "wreck", nameOfBot(k));
+}
+
+/** It comes apart: legs let go one after another, the hull drops, sparks, then nothing. */
+function dying(n: num, age: num) {
+    line k = global "botKind %var(n)";
+    line p: vec = global "botAt %var(n)";
+    if (k == 3) {
+        line v: vec = global "botVel %var(n)";
+        v.y = v.y - 0.05;
+        line g = groundAt(p.x, p.z, p.y, 0.6, 3);
+        if (g > -900 && p.y - g < 0.6) {
+            if (v.y < -0.12) {
+                explode(loc(p.x, p.y, p.z), 3, 14, "", "a falling Harrier");
+            }
+            v = vec(0, 0, 0);
+            p.y = g + 0.35;
+        }
+        p = p + v * 2;
+        global "botVel %var(n)" = v;
+        global "botYaw %var(n)" = global "botYaw %var(n)" + num.min(30, num.abs(v.y) * 130);
+        global "botUp %var(n)" = (global "botUp %var(n)" + vec(0.12, 0, 0.05) * num.abs(v.y)).setLength(1);
+    } else {
+        line fall = num.min(1, age / 14);
+        line low = global "botGround %var(n)" + botStat(k, 7) * (1 - fall * fall) + 0.24 * botStat(k, 11);
+        p.y = num.min(p.y, low);
+        global "botUp %var(n)" = (global "botUp %var(n)" + vec(num.sin(n * 90), 0, num.cos(n * 90)) * (0.05 * (1 - fall))).setLength(1);
+        line feet = global "botFeet %var(n)";
+        repeat (line i to feet.len()) {
+            if (age < 14) {
+                line f: vec = feet[i] as vec;
+                line x = f.x - p.x;
+                line z = f.z - p.z;
+                f.x = f.x + x * 0.035;
+                f.z = f.z + z * 0.035;
+                feet[i] = f;
+            }
+        }
+        global "botFeet %var(n)" = feet;
+    }
+    global "botAt %var(n)" = p;
+    if (age < 26) {
+        drawBot(n);
+    }
+    if (age % 24 < 2) {
+        allPlayers.displayParticleSphere(par("Electric Spark"), loc(p.x, p.y + 0.2, p.z), 0.5);
+        allPlayers.displayParticleEffect(par("Campfire Smoke"), loc(p.x, p.y + 0.3, p.z));
+    }
+    if (age > 1200) {
+        dropBot(n);
+    }
+}
+
+/** The one loop that runs them all. */
+process botLoop() {
+    global "botRun" += 1;
+    line run = global "botRun";
+    while (global "botRun" == run && game.playerCount > 0) {
+        for (line b of global "bots") {
+            line n = b as num;
+            line p: vec = global "botAt %var(n)";
+            if (nearRaider(p, 95) == 1 || global "botDead %var(n)" > 0) {
+                botThink(n);
+            }
+        }
+        wait(2);
+    }
+}
+declare global "botRun": num;
+
+function nearRaider(p: vec, d: num): num {
+    for (line r of game.plotPlayerUUIDs) {
+        line id: str = r as str;
+        line h: loc = global "at %var(id)";
+        if (num.abs(h.x - p.x) < d && num.abs(h.z - p.z) < d) {
+            return 1;
+        }
+    }
+    return 0;
+}

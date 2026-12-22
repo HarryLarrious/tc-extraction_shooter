@@ -100,6 +100,7 @@ function planWorld() {
     global "sites" = [];
     global "craters" = [];
     global "roadTiles" = {};
+    global "roadPts" = [];
     line cs: list = [];
     repeat (7) {
         cs.append([num.round(rollIn(140, 860)), num.round(rollIn(140, 860)), num.round(rollIn(16, 38))]);
@@ -219,6 +220,9 @@ function layRoad(a: list, b: list, salt: num) {
             y = (a[3] as num) * (1 - ta) + y * ta;
             y = (b[3] as num) * (1 - tb) + y * tb;
             line p = vec(x, y, z);
+            if (i % 5 == 0) {
+                global "roadPts".append(p);
+            }
             line t1 = num.floor((x - 14) / 16);
             line t2 = num.floor((x + 14) / 16);
             line u1 = num.floor((z - 14) / 16);

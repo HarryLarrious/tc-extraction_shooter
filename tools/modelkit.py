@@ -36,6 +36,11 @@ MATS = {
     "tape": ((66, 62, 54), 6, (92, 88, 78), .3, "wrap"),
     "glove": ((62, 54, 44), 6, (92, 82, 68), .4, "stipple"),
     "sleeve": ((74, 78, 66), 7, (98, 102, 88), .3, "weave"),
+    "armour": ((70, 74, 82), 2, (158, 166, 178), 1, "clean"),
+    "shell": ((198, 196, 190), 2, (246, 246, 242), 1, "clean"),
+    "carbon": ((25, 26, 30), 2, (70, 74, 82), .9, "clean"),
+    "ember": ((255, 92, 26), 10, (255, 206, 120), 1, "sheen"),
+    "med": ((44, 112, 74), 4, (112, 172, 132), .8, "clean"),
     "glass": ((40, 74, 92), 5, (128, 180, 200), .9, "sheen"),
     "lens": ((22, 34, 48), 4, (96, 150, 190), .9, "sheen"),
     "glow": ((255, 176, 66), 8, (255, 236, 180), 1, "sheen"),
@@ -45,7 +50,7 @@ MATS = {
     "paper": ((206, 194, 164), 6, (150, 134, 104), .4, "speck"),
     "bone": ((222, 212, 190), 6, (160, 146, 120), .4, "speck"),
 }
-LIT = {"glow": 15, "alarm": 15, "cyan": 15, "green": 15}
+LIT = {"ember": 15, "glow": 15, "alarm": 15, "cyan": 15, "green": 15}
 
 
 def paint(mat, w, h, r, decal=None, dirt=.16):
@@ -66,6 +71,13 @@ def paint(mat, w, h, r, decal=None, dirt=.16):
         g = np.where((long + across * .5) % 4 < 1, -1.8, .5) + n * .4
     elif kind == "weave":
         g = np.where((x % 2) == (y % 2), .7, -.7) + n * .4
+    elif kind == "clean":                # smooth plate: light falls off down it, a few long scratches
+        g = (.5 - y / max(1, h - 1)) * 5 + n * .5
+        for _ in range((w * h) // 260):
+            a, q = r.integers(0, w), r.integers(0, h)
+            for k in range(r.integers(3, 9)):
+                if a + k < w and q + k // 2 < h:
+                    g[q + k // 2, a + k] += 5
     elif kind == "blotch":
         g = blur(r.normal(0, 1, (h, w)), 2) * 3 + n * .4
     elif kind == "sheen":
@@ -83,7 +95,7 @@ def paint(mat, w, h, r, decal=None, dirt=.16):
             c[top + 1:min(h, top + 5), cx] = c[top + 1:min(h, top + 5), cx] * .8 + np.array((92, 56, 34)) * .2
     # light catches the edges, more on the upper ones; the lower half holds dirt
     if w > 2 and h > 2:
-        lit = r.random((h, w)) < .45 + wear * .5
+        lit = r.random((h, w)) < .45 + wear * .56
         for m, k in ((y == 0, .62), (x == 0, .34), (x == w - 1, .34), (y == h - 1, -.25)):
             q = m & lit
             c[q] = c[q] * (1 - abs(k)) + (np.array(edge) if k > 0 else np.array((8, 8, 9))) * abs(k)
@@ -143,8 +155,8 @@ def stamp(c, d, w, h, r):
     elif kind == "cross":
         k = max(1, min(w, h) // 5)
         cy, cx, s = h // 2, w // 2, int(min(w, h) * .36)
-        c[cy - k:cy + k, cx - s:cx + s] = (196, 40, 36)
-        c[cy - s:cy + s, cx - k:cx + k] = (196, 40, 36)
+        c[cy - k:cy + k, cx - s:cx + s] = (240, 242, 236)
+        c[cy - s:cy + s, cx - k:cx + k] = (240, 242, 236)
     return c
 
 
@@ -167,12 +179,12 @@ class Model:
         return self.box(mat, x - half, x + half, y0, y1, z0, z1, turn, decal)
 
     def pair(self, mat, x0, x1, y0, y1, z0, z1, turn=None, decal=None, at=8):
-        """The same on both sides, x measured out from the middle."""
+        """The same on both sides, x (a hinge's too) measured out from the middle."""
         for s in (-1, 1):
             t = turn
             if turn:
                 ax, dg, o = turn
-                t = (ax, dg if ax == "x" else dg * s, (at + s * (o[0] - at), o[1], o[2]))
+                t = (ax, dg if ax == "x" else dg * s, (at + s * (o[0] if ax != "x" else 0), o[1], o[2]))
             self.box(mat, at + s * x0, at + s * x1, y0, y1, z0, z1, t, decal)
         return self
 
@@ -197,8 +209,29 @@ class Model:
         return self
 
 
+def recentre(b):
+    """The same turned box, turning about its own middle: the game limits where a
+    box stands before it is turned, and this keeps that spot where it ends up."""
+    if not b["turn"]:
+        return
+    ax, dg, o = b["turn"]
+    lo, hi, o = np.array(b["lo"], float), np.array(b["hi"], float), np.array(o, float)
+    c = rot(ax, dg) @ ((lo + hi) / 2 - o) + o
+    half = (hi - lo) / 2
+    b["lo"], b["hi"], b["turn"] = tuple(float(v) for v in c - half), tuple(float(v) for v in c + half), (ax, dg, tuple(float(v) for v in c))
+
+
 def bake(name, m, folder="item"):
     """Paint the atlas and give every box its uv. Writes the texture."""
+    for b in m.b:
+        recentre(b)
+        for k in range(3):                   # a hair over the edge of the room a model has: slide it in
+            off = max(0, -16 - b["lo"][k]) - max(0, b["hi"][k] - 32)
+            if 0 < abs(off) <= 2:
+                move = lambda v: tuple(q + off if i == k else q for i, q in enumerate(v))
+                b["lo"], b["hi"] = move(b["lo"]), move(b["hi"])
+                if b["turn"]:
+                    b["turn"] = (*b["turn"][:2], move(b["turn"][2]))
     r = np.random.default_rng(sum(map(ord, name)) * 31)
     todo = []
     for i, b in enumerate(m.b):

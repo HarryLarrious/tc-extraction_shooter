@@ -1,0 +1,153 @@
+// The HUD: health and shield left of the hotbar, rounds right of it, a compass
+// strip and the raid clock on top. All of it is text in the font ll:hud.
+
+declare global "note %uuid": str;         // a line over the hotbar for a moment
+declare global "noteEnds %uuid": num;
+declare global "drops": list;             // supply drops on the map: [loc, key]
+
+function hudFont(s: str): str { return "<font:ll:hud><shadow:#00000000><white>" + s + "</font>"; }
+
+function digits(l: list[str], n: num, places: num): str {
+    line s: str = "";
+    line v = num.max(0, num.floor(n));
+    repeat (line i to places) {
+        s = (l[v % 10 + 1] as str) + s;
+        v = num.floor(v / 10);
+    }
+    return s;
+}
+
+/** Say something small over the hotbar. */
+function note(s: str) {
+    global "note %uuid" = s;
+    global "noteEnds %uuid" = now() + 50;
+}
+
+function drawHud() {
+    line hp = num.clamp(num.ceil(global "hp %uuid" / 5), 0, 20);
+    line sh = 0;
+    if (shieldMax() > 0) {
+        sh = num.clamp(num.ceil(global "sh %uuid" / 5), 0, 20);
+    }
+    line s: str = (hudHealth()[hp + 1] as str) + gap(-83) + (hudShield()[sh + 1] as str) + gap(217);
+    line g = heldGun();
+    if (g > 0) {
+        line mag = global "mag %uuid";
+        line spare = global "spare %uuid";
+        if (mag <= gunStat(g, 3) * 0.25) {
+            s = s + digits(hudLow(), mag, 3);
+        } else {
+            s = s + digits(hudMag(), mag, 3);
+        }
+        s = s + gap(2) + digits(hudSpare(), spare, 3);
+    } else {
+        s = s + gap(62);
+    }
+    if (now() < global "noteEnds %uuid") {
+        // the note sits in the middle and takes no room
+        line text: str = global "note %uuid";
+        default.sendTitle(mini(""), mini(text), 12, 0, 6);
+    }
+    default.sendActionBar(mini(hudFont(s)));
+}
+
+/** The mark a compass cell shows for a bearing, "" for none of the places. */
+function drawCompass() {
+    line me: loc = global "at %uuid";
+    line look = me.yaw;
+    line marks: dict[str] = {};
+    if (global "place %uuid" == "raid") {
+        for (line p of global "sites") {
+            line t: list = p as list;
+            if ((t[1] as str) == "lift") {
+                line n = markCell(me, look, t[2] as num, t[4] as num);
+                if (n > 0) {
+                    marks["%var(n)"] = markLift();
+                }
+            }
+        }
+        for (line q of global "drops") {
+            line at: loc = (q as list)[1] as loc;
+            line n = markCell(me, look, at.x, at.z);
+            if (n > 0) {
+                marks["%var(n)"] = markDrop();
+            }
+        }
+        line gx: loc = global "grave %uuid";
+        if (gx.y > 0) {
+            line n = markCell(me, look, gx.x, gx.z);
+            if (n > 0) {
+                marks["%var(n)"] = markBag();
+            }
+        }
+    }
+    line s: str = "";
+    line first = num.round(look / 7.5) - 12;
+    repeat (line i to 25) {
+        line b = wrap((first + i - 1) * 7.5);
+        if (marks.hasKeys("%var(i)")) {
+            s = s + marks["%var(i)"];
+        } else if (num.abs(b) < 1) {
+            s = s + markSouth();
+        } else if (num.abs(b - 90) < 1) {
+            s = s + markWest();
+        } else if (num.abs(b + 90) < 1) {
+            s = s + markEast();
+        } else if (num.abs(b) > 179) {
+            s = s + markNorth();
+        } else if (num.abs(b) % 45 < 1) {
+            s = s + markTickbig();
+        } else {
+            s = s + markTick();
+        }
+    }
+    default.setBossBar(mini(hudFont(s)), 1, 1, 1, color="White");
+}
+
+declare global "grave %uuid": loc;        // where they last died
+
+function markCell(me: loc, look: num, x: num, z: num): num {
+    line b = num.atan2(me.x - x, z - me.z);
+    line off = wrap(b - look);
+    if (num.abs(off) > 91) {
+        return 0;
+    }
+    return num.round(off / 7.5) + 13;
+}
+
+/** The nearest lift and what it is doing, under the compass. */
+function drawClock() {
+    if (global "place %uuid" != "raid") {
+        line c = saved "coins %uuid";
+        line w = global "worldState";
+        line t: str = "<#F0A840>" + c + " <#8A8A80>marks";
+        if (w == "building") {
+            line pc = num.floor(global "worldDone" * 100);
+            t = "<#DE4230>THE SURFACE IS SHIFTING <#8A8A80>%var(pc)%    " + t;
+        }
+        default.setBossBar(mini(t), 1, 1, 2, color="White");
+        return;
+    }
+    line me: loc = global "at %uuid";
+    line left = global "raidEnds %uuid" - now();
+    line best = 99999;
+    line name: str = "";
+    line state: str = "";
+    repeat (line i to global "sites".len()) {
+        line t: list = global "sites"[i] as list;
+        if ((t[1] as str) == "lift") {
+            line d = dist3(loc(me.x, 0, me.z), loc(t[2] as num, 0, t[4] as num));
+            if (d < best) {
+                best = d;
+                name = t[7] as str;
+                state = liftText(i);
+            }
+        }
+    }
+    best = num.round(best);
+    line c: str = "#E8E2D0";
+    if (left < 2400) {
+        c = "#DE4230";
+    }
+    default.setBossBar(mini("<" + c + "><b>" + clockText(left) + "</b>   <#78E28C>" + name + " <#8A8A80>%var(best) m" + state), 1, 1, 2, color="White");
+}

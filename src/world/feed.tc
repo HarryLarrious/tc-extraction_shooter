@@ -1,0 +1,28 @@
+// Places the landmarks: gzipped lists of boxes made by tools/gen_builds.py, one
+// Set Region each, under the same allowance as the terrain (pace).
+
+function feedBuild(strings: list[str], at: loc) {
+    for (line data of strings) {
+        line bytes: list[num] = str.toBytes(data as str, charset="ASCII");
+        line gz: list[num] = str.base64Decode(bytes);
+        line raw: list[num] = str.gzipDecompress(gz);
+        line text: str = str.fromBytes(raw, charset="UTF-8");
+        line b: dict = var.fromJSON(text) as dict;
+        line o: list = b["Origin"] as list;
+        line cache: list = b["BlockCache"] as list;
+        line x = at.x + (o[1] as num);
+        line y = at.y + (o[2] as num);
+        line z = at.z + (o[3] as num);
+        for (line e of b["Boxes"] as list) {
+            line q: list[num] = e as list[num];
+            line name: str = cache[q[1]] as str;
+            line p = name.split("|");
+            if (p.len() > 1 && (p[2] as str) != "0") {
+                fillState(p[1] as str, p[2] as str, x + q[2], y + q[3], z + q[4], x + q[5], y + q[6], z + q[7]);
+            } else {
+                fill(p[1] as str, x + q[2], y + q[3], z + q[4], x + q[5], y + q[6], z + q[7]);
+            }
+        }
+        pace();
+    }
+}

@@ -1,0 +1,493 @@
+// A raid: down the shaft, out on the surface, and back by a lift before time is
+// up. The surface is one place everybody shares; the clock is each raider's own.
+
+declare global "lifts": dict;             // site number -> [state, tick it changes]: "calling", "here", "gone"
+declare global "leaving %uuid": num;
+declare global "roadPts": list[vec];
+
+function raidLength(): num { return 24000; }
+
+/** What a lift is doing, for the clock line. */
+function liftText(i: num): str {
+    line key = "%var(i)";
+    if (!global "lifts".hasKeys(key)) {
+        return "";
+    }
+    line l: list = global "lifts"[key] as list;
+    line s = clockText((l[2] as num) - now());
+    if ((l[1] as str) == "calling") {
+        return " <#F0A840>coming " + s;
+    }
+    if ((l[1] as str) == "here") {
+        return " <#78E28C><b>BOARD NOW " + s + "</b>";
+    }
+    return " <#8A8A80>back in " + s;
+}
+
+/** Call the lift whose console the player is at. */
+function callLift() {
+    line me: loc = global "at %uuid";
+    repeat (line i to global "sites".len()) {
+        line t: list = global "sites"[i] as list;
+        if ((t[1] as str) == "lift" && num.abs(me.x - (t[2] as num)) < 14 && num.abs(me.z - (t[4] as num)) < 14) {
+            line key = "%var(i)";
+            if (global "lifts".hasKeys(key)) {
+                note("<#8A8A80>Already" + liftText(i));
+                return;
+            }
+            global "lifts"[key] = ["calling", now() + 560];
+            hear("ui_open", me, 20, 0.8, 0);
+            announce("<#78E28C>" + (t[7] as str) + " <#8A8A80>was called");
+            note("<#F0A840>Lift called. Hold here");
+            return;
+        }
+    }
+}
+
+/** Once a second. */
+function liftTick() {
+    for (line k, line v of global "lifts") {
+        line l: list = v as list;
+        line t: list = global "sites"[num.parse(k)] as list;
+        line at: loc = loc((t[2] as num) + 0.5, (t[3] as num) + 1, (t[4] as num) + 0.5);
+        line state: str = l[1] as str;
+        line left = (l[2] as num) - now();
+        if (state == "calling") {
+            if (num.floor(left / 20) % 4 == 0) {
+                hear("lift_siren", loc(at.x, at.y + 12, at.z), 260, 0.9, 2);
+                botNoise(at, 75);
+            }
+            allPlayers.displayParticleEffect(par("Lava"), loc(at.x, at.y + 12, at.z));
+            if (left <= 0) {
+                global "lifts"[k] = ["here", now() + 400];
+                hear("lift_door", at, 60, 1, 0);
+                hear("lift_ready", at, 90, 0.9, 0);
+            }
+        } else if (state == "here") {
+            allPlayers.displayParticleCircle(par("Happy Villager"), at, 3);
+            if (left <= 100) {
+                hear("lift_ready", at, 60, 0.5, 0);
+            }
+            if (left <= 0) {
+                global "lifts"[k] = ["gone", now() + 1200];
+                hear("lift_door", at, 70, 1, 0);
+                hear("lift_move", at, 50, 0.9, 0);
+                for (line p of raiders()) {
+                    line id: str = p as str;
+                    line h: loc = global "at %var(id)";
+                    if (num.abs(h.x - at.x) < 4 && num.abs(h.z - at.z) < 4 && num.abs(h.y - at.y) < 5) {
+                        global "place %var(id)" = "moving";
+                        select playersByName(id);
+                        perselected {
+                            start extracted(t[7] as str);
+                        }
+                        select reset;
+                    }
+                }
+            }
+        } else if (left <= 0) {
+            global "lifts".remove(k);
+        }
+    }
+}
+
+/** Out alive, with everything carried. */
+process extracted(lift: str) {
+    keepMag();
+    line worth = bagWorth();
+    line kills = global "kills %uuid";
+    line name: str = "%default";
+    saved "outs %uuid" += 1;
+    saved "xp %uuid" += 100 + num.floor(worth / 12);
+    task(default.uuid, "out", 1);
+    task(default.uuid, "haul", worth);
+    announce("<#78E28C>" + name + " got out by " + lift);
+    default.givePotionEffect(pot("Blindness", 0, 90), showIcon="False", particles="None");
+    default.sendTitle(mini("<#78E28C><b>OUT ALIVE"), mini("<#B8B4A4>" + lift + "   <#F0A840>%var(worth) marks <#B8B4A4>carried   <#E8E2D0>%var(kills) <#B8B4A4>machines"), 90, 8, 24);
+    inside("sting_win", 0.9);
+    wait(70);
+    toHub();
+}
+
+/** Go down the shaft to a random stretch of road, away from everybody. */
+process deploy() {
+    if (global "worldState" != "ready") {
+        note("<#DE4230>The surface is still shifting");
+        return;
+    }
+    if (heldAny() == 0) {
+        giveLoaner();
+    }
+    global "place %uuid" = "moving";
+    default.closeInventory();
+    line up: loc = loc(500.5, 16, 500.5, 0, 180);
+    default.teleport(up);
+    inside("lift_door", 0.9);
+    default.sendTitle(mini("<#F0A840><b>GOING UP"), mini("<#B8B4A4>" + skyText()), 90, 10, 20);
+    wait(24);
+    inside("lift_move", 0.9);
+    default.givePotionEffect(pot("Blindness", 0, 110), showIcon="False", particles="None");
+    wait(56);
+    line best: vec = vec(500, 90, 500);
+    line far = -1;
+    line pts = global "roadPts";
+    repeat (14) {
+        line p: vec = pts[num.random(1, pts.len())] as vec;
+        line near = 400;
+        for (line r of raiders()) {
+            line id: str = r as str;
+            line h: loc = global "at %var(id)";
+            near = num.min(near, num.abs(h.x - p.x) + num.abs(h.z - p.z));
+        }
+        // not on top of a lift
+        for (line s of global "sites") {
+            line t: list = s as list;
+            if ((t[1] as str) == "lift") {
+                near = num.min(near, (num.abs((t[2] as num) - p.x) + num.abs((t[4] as num) - p.z)) * 1.5);
+            }
+        }
+        if (near > far) {
+            far = near;
+            best = p;
+        }
+    }
+    line g = groundAt(best.x, best.z, best.y, 6, 14);
+    if (g < -900) {
+        g = best.y + 1;
+    }
+    global "kills %uuid" = 0;
+    global "found %uuid" = 0;
+    global "hp %uuid" = 100;
+    global "sh %uuid" = shieldMax();
+    global "raidEnds %uuid" = now() + raidLength();
+    global "looked %uuid" = {};
+    saved "raids %uuid" += 1;
+    default.teleport(loc(best.x, g + 0.2, best.z, 0, num.random(0, 359)));
+    wait(8);
+    global "at %uuid" = default.location;
+    global "place %uuid" = "raid";
+    dressSky();
+    inside("lift_door", 0.8);
+    default.removePotionEffect(pot("Blindness"));
+    default.sendTitle(mini("<#E8E2D0><b>" + nearSite()), mini("<#8A8A80>Find a lift before the clock runs out"), 60, 10, 20);
+    equip(1);
+}
+
+/** The named place nearest the player. */
+function nearSite(): str {
+    line me: loc = global "at %uuid";
+    line best = 99999;
+    line name: str = "The Shelf";
+    for (line s of global "sites") {
+        line t: list = s as list;
+        line d = num.abs((t[2] as num) - me.x) + num.abs((t[4] as num) - me.z);
+        if (d < best && (t[1] as str) != "lift") {
+            best = d;
+            name = t[7] as str;
+        }
+    }
+    if (best > 90) {
+        return "Near " + name;
+    }
+    return name;
+}
+
+function toHub() {
+    global "place %uuid" = "moving";
+    default.setToAdventureMode();
+    default.teleport(hubSpawn());
+    wait(6);
+    global "at %uuid" = default.location;
+    global "place %uuid" = "hub";
+    global "hp %uuid" = 100;
+    global "sh %uuid" = shieldMax();
+    global "use %uuid" = 0;
+    default.removePotionEffect(pot("Blindness"));
+    dressSky();
+    drawBag();
+    equip(global "slot %uuid");
+}
+
+/** Any gun at all? */
+function heldAny(): num {
+    if ((saved "bag %uuid"[1] as str) == "" && (saved "bag %uuid"[2] as str) == "") {
+        return 0;
+    }
+    return 1;
+}
+
+/** Nobody goes up empty-handed. */
+function giveLoaner() {
+    take("latch:1:10");
+    take("ammo_medium:30");
+    take("bandage:2");
+    default.sendMessage(mini("<#F0A840>The quartermaster hands you a loaner: <#E8E2D0>a Latch, thirty rounds, two bandages"));
+}
+
+// ---- the sky
+
+function skyText(): str {
+    line s: str = global "sky";
+    if (s == "day") { return "Clear. They can see you as well as you can see them"; }
+    if (s == "dusk") { return "Last light. Long shadows, long sight lines"; }
+    if (s == "night") { return "Night. Machines see badly. So do you"; }
+    return "Storm. Nobody hears anything over this";
+}
+
+/** Give the player the light of where they are. */
+function dressSky() {
+    line hub = 1;
+    if (global "place %uuid" == "raid") {
+        hub = 0;
+    }
+    line s: str = global "sky";
+    default.setWeather(weather="Clear");
+    line fog: str = "#8FA9B8";
+    line skyC: str = "#6E9CC4";
+    line near = 40;
+    line far = 340;
+    line hour = 5200;
+    if (hub == 1) {
+        fog = "#1A1512";
+        skyC = "#0A0A0C";
+        near = 20;
+        far = 150;
+        hour = 14000;
+    } else if (s == "dusk") {
+        fog = "#D98E5C";
+        skyC = "#6C6E9A";
+        hour = 12650;
+        far = 300;
+    } else if (s == "night") {
+        fog = "#10161F";
+        skyC = "#070B14";
+        hour = 18000;
+        near = 12;
+        far = 170;
+    } else if (s == "storm") {
+        fog = "#6B655C";
+        skyC = "#4C4A48";
+        hour = 9000;
+        near = 6;
+        far = 120;
+        default.setWeather(weather="Downfall");
+    }
+    default.setTime(hour);
+    default.setColEnvOption(fog, option="Fog color");
+    default.setColEnvOption(skyC, option="Sky color");
+    default.setNumEnvOption(near, option="Fog start distance");
+    default.setNumEnvOption(far, option="Fog end distance");
+    lookThrough();
+}
+
+function turnSky() {
+    line was: str = global "sky";
+    line pick: list[str] = ["day", "day", "dusk", "dusk", "night", "storm"];
+    line s: str = pick[num.random(1, 6)] as str;
+    if (s == was) {
+        s = "day";
+    }
+    global "sky" = s;
+    global "skyEnds" = now() + num.random(9000, 15000);
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "ready %var(id)" == 1) {
+            select playersByName(id);
+            perselected {
+                dressSky();
+            }
+            select reset;
+        }
+    }
+}
+
+// ---- who is up there
+
+/** Machines within d blocks of a spot. */
+function raidBots(at: vec, d: num): num {
+    line c = 0;
+    for (line b of global "bots") {
+        line n = b as num;
+        line p: vec = global "botAt %var(n)";
+        if (num.abs(p.x - at.x) < d && num.abs(p.z - at.z) < d && global "botDead %var(n)" == 0) {
+            c += 1;
+        }
+    }
+    return c;
+}
+
+/** Which machine turns up: worse ones the further a raid has gone. */
+function pickKind(hard: num): num {
+    line r = num.randomd(0, 1);
+    if (r < 0.07 + 0.12 * hard) { return 4; }
+    if (r < 0.34 + 0.14 * hard) { return 3; }
+    if (r < 0.48 + 0.14 * hard) { return 2; }
+    return 1;
+}
+
+/** A machine `far` blocks or so from a spot, on dry ground nobody is looking at. */
+function spawnNear(x: num, z: num, lo: num, hi: num, k: num): num {
+    repeat (6) {
+        line a = num.randomd(0, 360);
+        line r = num.randomd(lo, hi);
+        line sx = num.clamp(x + num.cos(a) * r, 60, 940);
+        line sz = num.clamp(z + num.sin(a) * r, 60, 940);
+        line y = terrainAt(sx, sz);
+        if (y > waterY() && y < 118) {
+            line g = groundAt(sx, sz, y + 4, 12, 20);
+            if (g > -900 && num.abs(terrainAt(sx + 3, sz) - y) < 4) {
+                return makeBot(k, sx, g, sz, num.random(-180, 180));
+            }
+        }
+    }
+    return 0;
+}
+
+/** A Howler was heard: two more come. */
+function callHelp(at: vec) {
+    repeat (line i to 2) {
+        line n = spawnNear(at.x, at.z, 44, 70, i * 2 - 1);
+        if (n > 0) {
+            lookInto(n, at);
+        }
+    }
+}
+
+/** Every two seconds: keep the land round each raider inhabited, forget the rest. */
+function peopleTick() {
+    line l = global "bots";
+    line all: list[num] = [];
+    for (line b of l) {
+        all.append(b);
+    }
+    for (line b of all) {
+        line n = b as num;
+        if (nearRaider(global "botAt %var(n)", 175) == 0 && global "still %var(n)" == 0) {
+            dropBot(n);
+        }
+    }
+    for (line r of raiders()) {
+        line id: str = r as str;
+        line h: loc = global "at %var(id)";
+        if (global "bots".len() < 34) {
+            line at = vec(h.x, h.y, h.z);
+            line want = 6;
+            for (line s of global "sites") {
+                line t: list = s as list;
+                line kind: str = t[1] as str;
+                if (num.abs((t[2] as num) - h.x) < 80 && num.abs((t[4] as num) - h.z) < 80 && kind != "lift" && kind != "hamlet") {
+                    want = 10;
+                    // big sites have a Warden about, and one of them the Bastion
+                    if (kind == "colossus" && now() > global "bossAt") {
+                        global "bossAt" = now() + 24000;
+                        makeSiteBot(5, t);
+                    }
+                }
+            }
+            if (raidBots(at, 110) < want) {
+                spawnNear(h.x, h.z, 52, 100, pickKind(num.clamp((want - 6) / 4, 0, 1)));
+            }
+        }
+    }
+}
+declare global "bossAt": num;
+
+function makeSiteBot(k: num, t: list) {
+    line x = (t[2] as num) + (t[5] as num) + 6;
+    line z = t[4] as num;
+    line g = groundAt(x, z, t[3] as num, 8, 12);
+    if (g > -900) {
+        makeBot(k, x, g, z, 90);
+    }
+}
+
+// ---- supply drops
+
+/** A flare went up: something falls from the sky, and everything comes to look. */
+process supplyDrop(x: num, y: num, z: num) {
+    line at: loc = loc(x, y, z);
+    hear("flare", at, 420, 1, 0);
+    botNoise(at, 170);
+    announce("<#F0A840>A drop flare went up near " + nearSite());
+    repeat (line i to 60) {
+        allPlayers.displayParticleEffect(par("Lava"), loc(x, y + i * 1.3, z));
+        wait(2);
+    }
+    global "drops".append([at, "falling"]);
+    wait(120);
+    game.spawnItemDisplay(loc(x, y + 110, z), item("paper").setModel("ll:crate"));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayScale(1.7, 1.7, 1.7);
+    lastEntity.setDisplayTeleportDuration(2);
+    lastEntity.setDisplayViewRange(8);
+    hear("rocket", loc(x, y + 80, z), 420, 1, 2);
+    line h = 110;
+    while (h > 0.9) {
+        h = h - num.max(0.45, h * 0.03);
+        select entitiesByName(ent);
+        selectedEntity.teleport(loc(x, y + h, z, 0, h * 5));
+        select reset;
+        allPlayers.displayParticleEffect(par("Campfire Signal Smoke"), loc(x, y + h + 1, z));
+        wait(2);
+    }
+    removeEnts([ent]);
+    hear("explode_small", at, 300, 0.7, 2);
+    allPlayers.displayParticleSphere(par("Cloud"), at, 2);
+    line things: list[str] = [];
+    repeat (6) {
+        things.append(rollEntry(4));
+    }
+    pileAt(at, things, "crate", "Supply drop");
+    botNoise(at, 90);
+    global "drops".remove(1);
+}
+
+// ---- the plot's own loop
+
+process worldLoop() {
+    global "worldRun" += 1;
+    line run = global "worldRun";
+    line beat = 0;
+    while (global "worldRun" == run && game.playerCount > 0) {
+        beat += 1;
+        liftTick();
+        if (beat % 2 == 0 && global "worldState" == "ready") {
+            peopleTick();
+        }
+        if (beat % 15 == 0) {
+            tidyPiles();
+        }
+        if (now() > global "skyEnds") {
+            turnSky();
+        }
+        if (global "sky" == "storm" && num.random(1, 14) == 1) {
+            line rs = raiders();
+            if (rs.len() > 0) {
+                line id: str = rs[num.random(1, rs.len())] as str;
+                line h: loc = global "at %var(id)";
+                line bolt: loc = loc(h.x + num.random(-120, 120), h.y + 10, h.z + num.random(-120, 120));
+                allPlayers.displayLightningBolt(bolt);
+                hear("thunder", bolt, 600, 1, 0);
+            }
+        }
+        wait(20);
+    }
+}
+declare global "worldRun": num;
+
+/** Put the landmarks up, and learn where everything in them is. */
+function buildSites(place: num) {
+    global "boxes" = {};
+    global "boxHas" = {};
+    global "boxAt" = {};
+    global "doors" = [];
+    for (line s of global "sites") {
+        line t: list = s as list;
+        line kind: str = t[1] as str;
+        line at: loc = loc(t[2] as num, t[3] as num, t[4] as num);
+        if (place == 1) {
+            placeBuild(kind, t[6] as num, at);
+        }
+        findBoxes(kind, t[6] as num, at.x, at.y, at.z);
+    }
+}

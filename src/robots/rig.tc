@@ -1,0 +1,442 @@
+// The machines' bodies. Each is a handful of item displays that all stand on one
+// anchor, the middle of the hull, and get a matrix each: nothing is keyframed.
+//
+// A leg is two bones. Its foot is planted in the world and stays there until the
+// body has moved too far from it; then it swings to where it will be needed, over
+// whatever is in between. The thigh and shin follow from hip and foot (two-bone
+// solution, knee up and out). The hull rides on the feet: its height, pitch and
+// roll come from where they stand, on springs, so it sways, stoops and flinches.
+
+declare global "bots": list[num];
+declare global "botNext": num;
+declare global "botKind %var(n)": num;    // 1 skitter, 2 howler, 3 harrier, 4 warden, 5 bastion
+declare global "botAt %var(n)": vec;      // the hull
+declare global "botVel %var(n)": vec;
+declare global "botYaw %var(n)": num;
+declare global "botHead %var(n)": num;    // where the head looks
+declare global "botTip %var(n)": num;     // the head's pitch
+declare global "botHp %var(n)": num;
+declare global "botSize %var(n)": num;    // no shot further than this from the hull can hit it
+declare global "botEnts %var(n)": list[str];
+declare global "botFeet %var(n)": list[vec];
+declare global "botFrom %var(n)": list[vec];
+declare global "botGoal %var(n)": list[vec];
+declare global "botStep %var(n)": list[num];   // -1 planted, else ticks into the swing
+declare global "botUp %var(n)": vec;      // the hull's up, smoothed
+declare global "botDip %var(n)": num;     // spring: how far the hull is pushed down
+declare global "botDipV %var(n)": num;
+declare global "botKick %var(n)": vec;    // flinch
+declare global "botSpin %var(n)": num;    // rotors
+declare global "botGround %var(n)": num;
+declare global "botDead %var(n)": num;    // tick it died, 0 alive
+declare global "botCalm %var(n)": num;    // which eye it wears
+declare global "botGone %var(n)": num;
+
+function botStat(k: num, i: num): num { return (botSpecs()[k] as list)[i] as num; }
+
+/** Ground under x, z for something whose feet are about y. -999 for none near. */
+function groundAt(x: num, z: num, y: num, up: num, down: num): num {
+    line top = y + up;
+    line hit: loc = game.raycast(loc(x, top, z, 90, 0), up + down, blockCollision="Solid blocks");
+    line d = top - hit.y;
+    if (d > up + down - 0.02 || d < 0.02) {
+        return -999;
+    }
+    return num.round(hit.y * 16) / 16;
+}
+
+function legCount(k: num): num {
+    if (k == 3) { return 0; }
+    if (k == 5) { return 6; }
+    return 4;
+}
+
+/** Leg i: [side, row]. */
+function legSide(i: num): num { return ((i - 1) % 2) * 2 - 1; }
+function legRow(k: num, i: num): num {
+    line r = num.floor((i - 1) / 2);
+    if (k == 5) {
+        return r - 1;
+    }
+    return r * 2 - 1;
+}
+
+/** Where a foot rests when the machine stands at p facing yaw. */
+function restFoot(k: num, i: num, p: vec, yaw: num): vec {
+    line s = legSide(i) * (botStat(k, 12) + botStat(k, 14));
+    line r = legRow(k, i) * (botStat(k, 13) + botStat(k, 14) * 0.62);
+    if (k == 5) {
+        r = legRow(k, i) * (botStat(k, 13) + botStat(k, 14) * 0.5);
+    }
+    line c = num.cos(yaw);
+    line n = num.sin(yaw);
+    return vec(p.x + c * s - n * r, p.y, p.z + n * s + c * r);
+}
+
+function part_(model: str, at: loc, big: num): str {
+    game.spawnItemDisplay(at, item("paper").setModel("ll:" + model));
+    lastEntity.setDisplayTeleportDuration(2);
+    lastEntity.setDisplayViewRange(4);
+    lastEntity.setDisplayCullingSize(big, big);
+    lastEntity.setDisplayShadow(0, 0);
+    return lastEntity.uuid;
+}
+
+/** Make a machine of kind k at a spot. Returns its number. */
+function makeBot(k: num, x: num, y: num, z: num, yaw: num): num {
+    global "botNext" += 1;
+    line n = global "botNext";
+    line high = botStat(k, 7);
+    line p = vec(x, y + high, z);
+    global "botKind %var(n)" = k;
+    global "botAt %var(n)" = p;
+    global "botVel %var(n)" = vec(0, 0, 0);
+    global "botYaw %var(n)" = yaw;
+    global "botHead %var(n)" = yaw;
+    global "botTip %var(n)" = 0;
+    global "botHp %var(n)" = botStat(k, 1);
+    global "botSize %var(n)" = ([1.3, 1.9, 1.7, 3.6, 6.4])[k] as num;
+    global "botUp %var(n)" = vec(0, 1, 0);
+    global "botDip %var(n)" = 0;
+    global "botDipV %var(n)" = 0;
+    global "botKick %var(n)" = vec(0, 0, 0);
+    global "botSpin %var(n)" = 0;
+    global "botGround %var(n)" = y;
+    global "botDead %var(n)" = 0;
+    global "botCalm %var(n)" = 1;
+    line big = 12;
+    line at: loc = loc(p.x, p.y, p.z);
+    line kind: str = botKinds()[k] as str;
+    line ents: list[str] = [];
+    line feet: list[vec] = [];
+    line steps: list[num] = [];
+    if (k == 3) {
+        ents = [part_("drone_hull", at, big), part_("eye_calm", at, big), part_("drone_gun", at, big), part_("rotor", at, big), part_("rotor", at, big)];
+    } else {
+        ents.append(part_(kind + "_hull", at, big));
+        line femur: str = "leg_femur";
+        line tibia: str = "leg_tibia";
+        if (k >= 4) {
+            ents.append(part_("eye_calm_big", at, big));
+            ents.append(part_(kind + "_turret", at, big));
+            ents.append(part_("core", at, big));
+            femur = "heavy_femur";
+            tibia = "heavy_tibia";
+        } else {
+            ents.append(part_("eye_calm", at, big));
+        }
+        repeat (line i to legCount(k)) {
+            ents.append(part_(femur, at, big));
+            ents.append(part_(tibia, at, big));
+            line f = restFoot(k, i, vec(x, y, z), yaw);
+            line g = groundAt(f.x, f.z, y, 2.5, 4);
+            if (g > -900) {
+                f.y = g;
+            }
+            feet.append(f);
+            steps.append(-1);
+        }
+    }
+    global "botEnts %var(n)" = ents;
+    global "botFeet %var(n)" = feet;
+    global "botFrom %var(n)" = feet;
+    global "botGoal %var(n)" = feet;
+    global "botStep %var(n)" = steps;
+    initBrain(n);
+    global "bots".append(n);
+    return n;
+}
+
+function dropBot(n: num) {
+    removeEnts(global "botEnts %var(n)");
+    line i = global "bots".find(n);
+    if (i > 0) {
+        global "bots".remove(i);
+    }
+}
+
+/** Place one display: three columns (already scaled) and where, from the anchor. */
+function pose(id: str, X: vec, Y: vec, Z: vec, T: vec) {
+    select entitiesByName(id);
+    selectedEntity.setDisplayTransformationMatrix([X.x, Y.x, Z.x, T.x, X.y, Y.y, Z.y, T.y, X.z, Y.z, Z.z, T.z, 0, 0, 0, 1]);
+    selectedEntity.setDisplayInterpolation(2, 0);
+    select reset;
+}
+
+/** The hull's axes: left, up, forward. */
+function botAxes(n: num): list[vec] {
+    line yaw = global "botYaw %var(n)";
+    line up: vec = global "botUp %var(n)";
+    line f = vec(0 - num.sin(yaw), 0, num.cos(yaw));
+    f = (f - up * f.dot(up)).setLength(1);
+    return [up.cross(f), up, f];
+}
+
+/** Axes of a head that looks along its own yaw and pitch. */
+function headAxes(yaw: num, tip: num): list[vec] {
+    line flat = num.cos(tip);
+    line f = vec(0 - num.sin(yaw) * flat, 0 - num.sin(tip), num.cos(yaw) * flat);
+    line l = vec(num.cos(yaw), 0, num.sin(yaw));
+    return [l, f.cross(l), f];
+}
+
+/** Swing and plant the legs, and let the hull settle on them. */
+function walkLegs(n: num) {
+    line k = global "botKind %var(n)";
+    line legs = legCount(k);
+    line p: vec = global "botAt %var(n)";
+    line vel: vec = global "botVel %var(n)";
+    line yaw = global "botYaw %var(n)";
+    line ground = global "botGround %var(n)";
+    line trigger = botStat(k, 15);
+    line whole = botStat(k, 16);
+    line feet = global "botFeet %var(n)";
+    line steps = global "botStep %var(n)";
+    line goals = global "botGoal %var(n)";
+    line froms = global "botFrom %var(n)";
+    // two sets of legs take turns: a set may only lift while the other stands
+    line up1 = 0;
+    line up2 = 0;
+    repeat (line i to legs) {
+        if ((steps[i] as num) >= 0) {
+            if (legSet(k, i) == 1) {
+                up1 = 1;
+            } else {
+                up2 = 1;
+            }
+        }
+    }
+    line lead = whole * 0.75;
+    line ahead_ = vec(p.x + vel.x * lead, ground, p.z + vel.z * lead);
+    line here = vec(p.x, ground, p.z);
+    repeat (line i to legs) {
+        line age = steps[i] as num;
+        line foot: vec = feet[i] as vec;
+        if (age < 0) {
+            line home = restFoot(k, i, here, yaw);
+            line dx = foot.x - home.x;
+            line dz = foot.z - home.z;
+            line other = up2;
+            if (legSet(k, i) == 2) {
+                other = up1;
+            }
+            line off = num.root(dx * dx + dz * dz);
+            if ((off > trigger && other == 0) || off > trigger * 2.1) {
+                line g = restFoot(k, i, ahead_, yaw);
+                line gy = groundAt(g.x, g.z, ground, 2.2 + whole * 0.1, 4);
+                if (gy > -900) {
+                    g.y = gy;
+                } else {
+                    g.y = ground;
+                }
+                froms[i] = foot;
+                goals[i] = g;
+                steps[i] = 0;
+                if (legSet(k, i) == 1) {
+                    up1 = 1;
+                } else {
+                    up2 = 1;
+                }
+            }
+        } else {
+            age += 2;
+            line t = num.min(1, age / whole);
+            line a: vec = froms[i] as vec;
+            line b: vec = goals[i] as vec;
+            line e = t * t * (3 - 2 * t);
+            line lift = num.sin(t * 180) * (0.16 + trigger * 0.42 + num.abs(b.y - a.y) * 0.45);
+            foot = a + (b - a) * e;
+            foot.y = foot.y + lift;
+            if (t >= 1) {
+                foot = b;
+                age = -1;
+                landFoot(n, k, b);
+            }
+            feet[i] = foot;
+            steps[i] = age;
+        }
+    }
+    global "botFeet %var(n)" = feet;
+    global "botStep %var(n)" = steps;
+    global "botGoal %var(n)" = goals;
+    global "botFrom %var(n)" = froms;
+    // the ground's slope, from the feet: front against back, left against right
+    line fr = 0;
+    line sd = 0;
+    line mean = 0;
+    repeat (line i to legs) {
+        line f: vec = goals[i] as vec;
+        if ((steps[i] as num) < 0) {
+            f = feet[i] as vec;
+        }
+        mean += f.y / legs;
+        fr += f.y * legRow(k, i);
+        sd += f.y * legSide(i);
+    }
+    line runF = 4 * (botStat(k, 13) + botStat(k, 14) * 0.6);
+    line runS = legs * (botStat(k, 12) + botStat(k, 14));
+    line cf = 0 - num.sin(yaw);
+    line cz = num.cos(yaw);
+    line sf = num.clamp(fr / runF, -0.7, 0.7) * 0.8;
+    line ss = num.clamp(sd / runS, -0.7, 0.7) * 0.8;
+    line kick: vec = global "botKick %var(n)";
+    line want = vec(0 - cf * sf - cz * ss + kick.x - vel.x * 0.5, 1, 0 - cz * sf + cf * ss + kick.z - vel.z * 0.5).setLength(1);
+    line up: vec = global "botUp %var(n)";
+    global "botUp %var(n)" = (up + (want - up) * 0.28).setLength(1);
+    global "botKick %var(n)" = kick * 0.72;
+    global "botGround %var(n)" = ground + (mean - ground) * 0.35;
+    line dip = global "botDip %var(n)";
+    line dv = global "botDipV %var(n)" * 0.72 - dip * 0.22;
+    global "botDipV %var(n)" = dv;
+    global "botDip %var(n)" = dip + dv;
+    line bob = num.sin(now() * 5 + n * 70) * 0.025 * botStat(k, 7);
+    p.y = global "botGround %var(n)" + botStat(k, 7) + bob - global "botDip %var(n)";
+    global "botAt %var(n)" = p;
+}
+
+/** Which set a leg belongs to: diagonals together. */
+function legSet(k: num, i: num): num {
+    line r = num.floor((i - 1) / 2);
+    return (i + r) % 2 + 1;
+}
+
+/** A foot comes down: heard, felt, and the hull gives a little. */
+function landFoot(n: num, k: num, at: vec) {
+    line p: loc = loc(at.x, at.y + 0.1, at.z);
+    if (k <= 2) {
+        hear("skitter_step", p, 30, 0.5, 0);
+    } else if (k == 4) {
+        hear("warden_step", p, 90, 0.9, 2);
+        allPlayers.displayParticleEffect(par("Campfire Smoke"), p);
+        global "botDipV %var(n)" += 0.03;
+    } else {
+        hear("bastion_step", p, 220, 1, 2);
+        allPlayers.displayParticleCircle(par("Cloud"), p, 1.4);
+        global "botDipV %var(n)" += 0.06;
+    }
+}
+
+/** Draw a machine where it is now. */
+function drawBot(n: num) {
+    line k = global "botKind %var(n)";
+    line p: vec = global "botAt %var(n)";
+    line ents = global "botEnts %var(n)";
+    line size = botStat(k, 11);
+    line ax = botAxes(n);
+    line X: vec = ax[1] as vec;
+    line Y: vec = ax[2] as vec;
+    line Z: vec = ax[3] as vec;
+    select entitiesByName(ents);
+    selectedEntity.teleport(loc(p.x, p.y, p.z));
+    select reset;
+    pose(ents[1] as str, X * size, Y * size, Z * size, vec(0, 0, 0));
+    line m: list = botMounts()[k] as list;
+    line hy = m[1] as num;
+    line hz = m[2] as num;
+    line ey = m[3] as num;
+    line ez = m[4] as num;
+    line neck = (Y * hy + Z * hz) * size;
+    line hx = headAxes(global "botHead %var(n)", global "botTip %var(n)");
+    line A: vec = hx[1] as vec;
+    line B: vec = hx[2] as vec;
+    line C: vec = hx[3] as vec;
+    if (k == 3) {
+        pose(ents[2] as str, X * size, Y * size, Z * size, (Y * ey + Z * ez) * size);
+        pose(ents[3] as str, A * size, B * size, C * size, (Y * -0.2 + Z * 0.1) * size);
+        line spin = global "botSpin %var(n)";
+        repeat (line i to 2) {
+            line s = i * 2 - 3;
+            line c = num.cos(spin * s);
+            line q = num.sin(spin * s);
+            pose(ents[3 + i] as str, (X * c + Z * q) * size, Y * size, (Z * c - X * q) * size, (X * (0.6875 * s) + Y * 0.02) * size);
+        }
+        return;
+    }
+    line first = 2;
+    if (k >= 4) {
+        // the head turns on its neck; the eye goes with it
+        pose(ents[2] as str, A * size, B * size, C * size, neck + (B * ey + C * ez) * size);
+        pose(ents[3] as str, A * size, B * size, C * size, neck);
+        line cs = size * 0.8;
+        if (k == 5) {
+            cs = size * 1.3;
+        }
+        pose(ents[4] as str, X * cs, Y * cs, Z * cs, (Y * (m[5] as num) + Z * (m[6] as num)) * size);
+        first = 4;
+    } else {
+        pose(ents[2] as str, X * size, Y * size, Z * size, (Y * ey + Z * ez) * size);
+    }
+    // legs
+    line thigh = botStat(k, 8);
+    line shin = botStat(k, 9);
+    line fat = botStat(k, 10);
+    line hw = botStat(k, 12);
+    line hl = botStat(k, 13);
+    line feet = global "botFeet %var(n)";
+    repeat (line i to legCount(k)) {
+        line hip = X * (legSide(i) * hw) + Z * (legRow(k, i) * hl);
+        line d = (feet[i] as vec) - p - hip;
+        line far = num.max(0.2, d.len());
+        line u = d * (1 / far);
+        line L = num.min(far, (thigh + shin) * 0.995);
+        L = num.max(L, num.abs(thigh - shin) + 0.05);
+        // knee: up, and away from the body when the leg hangs straight down
+        line out = (vec(0, 1, 0) + X * (legSide(i) * 0.35));
+        line v = (out - u * out.dot(u)).setLength(1);
+        line ca = num.clamp((thigh * thigh + L * L - shin * shin) / (2 * thigh * L), -1, 1);
+        line sa = num.root(num.max(0, 1 - ca * ca));
+        line knee = u * (thigh * ca) + v * (thigh * sa);
+        line toFoot = u * L - knee;
+        line side = u.cross(v);
+        line y1 = knee * (1 / thigh);
+        line y2 = toFoot * (1 / shin);
+        pose(ents[first + i * 2 - 1] as str, side * fat, knee, side.cross(y1) * fat, hip);
+        pose(ents[first + i * 2] as str, side * fat, toFoot, side.cross(y2) * fat, hip + knee);
+    }
+}
+
+/** What can be shot: [middle, radius, 1 if it is a weak spot]. */
+function botSpots(n: num): list {
+    line k = global "botKind %var(n)";
+    line p: vec = global "botAt %var(n)";
+    line size = botStat(k, 11);
+    line ax = botAxes(n);
+    line X: vec = ax[1] as vec;
+    line Y: vec = ax[2] as vec;
+    line Z: vec = ax[3] as vec;
+    if (k == 1) {
+        return [[p + Z * 0.1, 0.44, 0], [p + Z * 0.62, 0.24, 1], [p - Z * 0.35 + Y * 0.5, 0.3, 0]];
+    }
+    if (k == 2) {
+        return [[p + Z * 0.15, 0.46, 0], [p + Y * 0.86 - Z * 0.15, 0.42, 1], [p + Z * 0.7, 0.26, 0]];
+    }
+    if (k == 3) {
+        return [[p, 0.42, 0], [p + X * 0.79, 0.42, 1], [p - X * 0.79, 0.42, 1], [p + Z * 0.55, 0.28, 0]];
+    }
+    line m: list = botMounts()[k] as list;
+    line back = p + (Y * (m[5] as num) + Z * (m[6] as num)) * size;
+    line hx = headAxes(global "botHead %var(n)", global "botTip %var(n)");
+    line eye = p + (Y * (m[1] as num) + Z * (m[2] as num)) * size + ((hx[2] as vec) * (m[3] as num) + (hx[3] as vec) * (m[4] as num)) * size;
+    if (k == 4) {
+        return [[p + Z * 0.7 + Y * 0.25, 0.95, 0], [p - Z * 0.5 + Y * 0.2, 0.9, 0], [back, 0.5, 1], [eye, 0.4, 1]];
+    }
+    return [[p + Z * 1.2, 1.7, 0], [p - Z * 1.1, 1.7, 0], [p + Y * 2.2, 1.5, 0], [back, 0.85, 1], [eye, 0.7, 1]];
+}
+
+/** Swap the eye when it wakes or calms down. */
+function setEye(n: num, calm: num) {
+    if (global "botCalm %var(n)" == calm) {
+        return;
+    }
+    global "botCalm %var(n)" = calm;
+    line model: str = "ll:eye_alert";
+    if (calm == 1) {
+        model = "ll:eye_calm";
+    }
+    if (global "botKind %var(n)" >= 4) {
+        model = model + "_big";
+    }
+    select entitiesByName(global "botEnts %var(n)"[2] as str);
+    selectedEntity.setItemDisplayItem(item("paper").setModel(model));
+    select reset;
+}

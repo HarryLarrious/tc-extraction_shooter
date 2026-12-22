@@ -1,0 +1,206 @@
+// What everybody hears. Minecraft plays one clip at one volume, so the depth is
+// in which clip: tools/gen_audio.py renders each event as heard up close, under
+// a roof, across a valley and through a wall, and each listener gets theirs:
+//
+//   solid blocks in between        the muffled take, quieter
+//   far                            the distant take: low, late, all echo
+//   a gun at 25 to 90 blocks       the mid take, crack and blast apart
+//   your own gun under a roof      the room take
+//
+// Sound takes its time: 17 blocks a tick, so a far shot lands after its flash.
+// The clip is played 4 blocks from the ear in the right direction, so how loud
+// it is comes from the numbers here and not from Minecraft's own falloff.
+
+/** Something makes a noise. kind: 0 only a clear take, 1 a gun (near, room, mid,
+    far, muffled), 2 clear, far and muffled. reach: blocks it carries. */
+function hear(name: str, at: loc, reach: num, vol: num, kind: num) {
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "ready %var(id)" == 1) {
+            hearFor(id, name, at, reach, vol, kind, 0);
+        }
+    }
+}
+
+declare global "ready %var(id)": num;
+
+/** own: 1 when it is this player's own noise. */
+function hearFor(id: str, name: str, at: loc, reach: num, vol: num, kind: num, own: num) {
+    line ear: loc = global "at %var(id)";
+    if (num.abs(ear.x - at.x) > reach || num.abs(ear.z - at.z) > reach) {
+        return;
+    }
+    ear.y += 1.6;
+    line d = dist3(ear, at);
+    if (d > reach) {
+        return;
+    }
+    line key: str = name;
+    line v = vol * (1 - d / reach) ** 1.35;
+    line pitch = num.randomd(0.965, 1.035);
+    if (kind > 0 && own == 0 && d > 2.5) {
+        line open = clear(ear, at);
+        if (open == 0 && kind == 1 && d > 60) {
+            key = name + "_far";
+            v = v * 0.7;
+        } else if (open == 0) {
+            key = name + "_muffled";
+            v = v * 0.85;
+        } else if (d > 90 || (kind == 2 && d > 55)) {
+            key = name + "_far";
+        } else if (kind == 1 && d > 25) {
+            key = name + "_mid";
+        } else if (kind == 1) {
+            key = name + "_near";
+        }
+    } else if (kind == 1) {
+        key = name + "_near";
+        if (global "roof %var(id)" == 1) {
+            key = name + "_room";
+        }
+    }
+    if (v < 0.02) {
+        return;
+    }
+    line spot: loc = at;
+    if (d > 4) {
+        spot = ahead(towards(ear, at), 4);
+    }
+    line late = num.floor(d / 17);
+    if (late > 0) {
+        start playLate(id, key, pitch, num.min(1, v * 1.33), spot.x - ear.x, spot.y - ear.y, spot.z - ear.z, late);
+    } else {
+        select playersByName(id);
+        selected.playSound(csnd("ll:" + key, pitch, num.min(1, v * 1.33)), spot);
+        select reset;
+    }
+}
+
+process playLate(id: str, key: str, pitch: num, v: num, x: num, y: num, z: num, late: num) {
+    wait(late);
+    if (game.plotPlayerUUIDs.find(id) > 0) {
+        line ear: loc = global "at %var(id)";
+        select playersByName(id);
+        selected.playSound(csnd("ll:" + key, pitch, v), loc(ear.x + x, ear.y + 1.6 + y, ear.z + z));
+        select reset;
+    }
+}
+
+/** A sound in this player's own head. */
+function inside(name: str, vol: num) {
+    default.playSound(csnd("ll:" + name, 1, vol));
+}
+
+/** Bullets that pass close crack. */
+function whip(from: loc, end: loc, skip: str) {
+    line x = end.x - from.x;
+    line y = end.y - from.y;
+    line z = end.z - from.z;
+    line l2 = num.max(0.01, x * x + y * y + z * z);
+    for (line p of raiders()) {
+        line id: str = p as str;
+        if (id != skip) {
+            line h: loc = global "at %var(id)";
+            line t = ((h.x - from.x) * x + (h.y + 1.6 - from.y) * y + (h.z - from.z) * z) / l2;
+            if (t > 0.03 && t < 1) {
+                line near = loc(from.x + x * t, from.y + y * t, from.z + z * t);
+                if (dist3(near, loc(h.x, h.y + 1.6, h.z)) < 3) {
+                    select playersByName(id);
+                    selected.playSound(csnd("ll:whip", num.randomd(0.9, 1.15), 0.75), near);
+                    select reset;
+                }
+            }
+        }
+    }
+}
+
+declare global "bed %uuid": str;          // the ambience playing
+declare global "bedAt %uuid": num;
+
+/** Every 10 ticks: is there a roof, and is the right air around them? */
+function airTick() {
+    line eye: loc = default.eyeLocation;
+    line hit: loc = game.raycast(loc(eye.x, eye.y, eye.z, -90, 0), 18, blockCollision="Solid blocks");
+    line roof = 0;
+    if (hit.y - eye.y < 17.5) {
+        roof = 1;
+    }
+    global "roof %uuid" = roof;
+    line want: str = "amb_hub";
+    if (global "place %uuid" == "raid") {
+        want = "amb_wind";
+        if (global "sky" == "storm") {
+            want = "amb_storm";
+        }
+        if (roof == 1) {
+            want = want + "_muffled";
+        }
+    }
+    // the loops are 244 ticks long
+    if (want != global "bed %uuid" || now() >= global "bedAt %uuid") {
+        if (want != global "bed %uuid") {
+            default.stopSounds(csnd("ll:" + global "bed %uuid", 1, 1), source="Ambient/Environment");
+        }
+        global "bed %uuid" = want;
+        global "bedAt %uuid" = now() + 243;
+        default.playSound(csnd("ll:" + want, 1, 0.55), source="Ambient/Environment");
+        if (want == "amb_hub") {
+            // the war upstairs, through the rock
+            default.playSound(csnd("ll:amb_above", 1, 0.5), source="Ambient/Environment");
+        } else if (global "sky" == "storm") {
+            if (roof == 1) {
+                default.playSound(csnd("ll:amb_rain_muffled", 1, 0.8), source="Ambient/Environment");
+            } else {
+                default.playSound(csnd("ll:amb_rain", 1, 0.4), source="Ambient/Environment");
+            }
+        }
+    }
+}
+
+/** What a foot comes down on. */
+function stepSound(m: str): str {
+    if (m.contains("grass") || m.contains("moss") || m.contains("podzol") || m.contains("leaves") || m.contains("dirt")) {
+        return "step_grass";
+    }
+    if (m.contains("copper") || m.contains("iron") || m.contains("grate")) {
+        return "step_metal";
+    }
+    if (m.contains("snow") || m.contains("ice")) {
+        return "step_snow";
+    }
+    if (m.contains("gravel") || m.contains("powder")) {
+        return "step_gravel";
+    }
+    if (m.contains("sand") && !m.contains("stone")) {
+        return "step_sand";
+    }
+    return "step_stone";
+}
+
+declare global "stride %uuid": num;
+
+/** Footsteps others can hear, further the faster you go. */
+function strideTick(moved: num) {
+    if (!default.isGrounded() || moved < 0.04) {
+        return;
+    }
+    global "stride %uuid" += moved;
+    if (global "stride %uuid" > 1.9) {
+        global "stride %uuid" = 0;
+        line me: loc = global "at %uuid";
+        line m: str = game.getBlockMaterial(loc(me.x, me.y - 0.3, me.z)) as str;
+        line reach = 15;
+        line v = 0.42;
+        if (global "low %uuid" == 1) {
+            reach = 4;
+            v = 0.14;
+        } else if (moved > 0.24) {
+            reach = 26;
+            v = 0.6;
+        }
+        hear(stepSound(m), me, reach, v, 0);
+        if (global "place %uuid" == "raid" && moved > 0.24) {
+            botNoise(me, 20);
+        }
+    }
+}

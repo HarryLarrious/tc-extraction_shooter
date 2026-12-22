@@ -52,8 +52,8 @@ def cell(mat="cyan"):
 
 MODELS = {
     "ammo_light": ammo("tan", "brass", .55, "9MM"), "ammo_medium": ammo("olive", "brass", .72, "556"), "ammo_heavy": ammo("park", "brass", .95, "308"), "ammo_shell": ammo("red", "brass", .98, "12G"),
-    "bandage": M().rod("bone", 3.2, 4, 10, 8, 8).rod("dark", 1, 3.98, 10.02, 8, 8).box("bone", 8, 13.4, 4, 10, 10.6, 11.2, decal={"south": "cross"}),
-    "medkit": M().box("bone", 2.5, 13.5, 3, 11, 5, 11, decal={"south": "cross", "north": "cross", "up": "cross"}).box("dark", 2.3, 13.7, 6.7, 7.3, 4.8, 11.2).box("steel", 6, 10, 11, 12.4, 7.6, 8.4),
+    "bandage": M().rod("bone", 3.2, 4, 10, 8, 8).rod("dark", 1, 3.98, 10.02, 8, 8).box("med", 7.4, 13.8, 3.8, 10.2, 10.6, 11.2, decal={"south": "cross"}),
+    "medkit": M().box("med", 2.5, 13.5, 3, 11, 5, 11, decal={"south": "cross", "north": "cross", "up": "cross"}).pair("dark", 5.3, 5.8, 2.8, 11.2, 4.8, 11.2).box("steel", 6, 10, 11, 12.4, 7.6, 8.4),
     "stim": M().rod("glass", 1.3, 4, 10.4, 8, 8).rod("green", 1.0, 4.4, 8.6, 8, 8).rod("steel", .28, 10.4, 14.6, 8, 8).rod("park", 1.7, 2.8, 4, 8, 8).rod("steel", .6, 1.2, 2.8, 8, 8).rod("park", 1.6, .8, 1.3, 8, 8),
     "shield_cell": cell(),
     "frag": M().rod("olive", 2.9, 3.4, 9.6, 8, 8, sides=12).rod("olive", 2.2, 2.6, 10.6, 8, 8).rod("park", 1.1, 10.6, 12.2, 8, 8).box("steel", 7.4, 8.6, 11.8, 12.4, 6, 11.4).box("steel", 7.5, 8.5, 6, 12, 11, 11.5).box("ochre", 5.1, 10.9, 6.2, 6.8, 5.1, 10.9),

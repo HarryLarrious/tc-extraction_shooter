@@ -1,0 +1,161 @@
+// What the game remembers, and the small helpers every file uses. A player's
+// values are kept under their UUID: "hp %uuid" for the player the code runs for,
+// "hp %var(id)" for one whose UUID is in `id`.
+//
+// Hotbar and bag: slots 1 and 2 hold guns, 3 to 9 anything to hand, 10 on the
+// bag. A slot is a string, "" or "id:count" or "gun:1:rounds left in it".
+
+declare global "place %uuid": str;        // "hub", "raid", "moving", "gone"
+declare global "place %var(id)": str;
+declare global "ready %uuid": num;
+declare global "names": dict;
+declare global "hp %uuid": num;           // 0 to 100
+declare global "hp %var(id)": num;
+declare global "sh %uuid": num;           // shield, up to its plate's
+declare global "sh %var(id)": num;
+declare global "at %uuid": loc;           // feet, every tick
+declare global "at %var(id)": loc;
+declare global "speed %uuid": num;
+declare global "speed %var(id)": num;
+declare global "low %uuid": num;
+declare global "low %var(id)": num;
+declare global "roof %uuid": num;         // 1 under a roof
+declare global "roof %var(id)": num;
+declare global "raidEnds %uuid": num;
+declare global "lastHurt %uuid": num;
+declare global "lastHurt %var(id)": num;
+declare global "found %uuid": num;        // worth of what they picked up this raid
+declare global "kills %uuid": num;
+declare global "kills %var(by)": num;
+declare saved "coins %uuid": num;
+declare saved "xp %uuid": num;
+declare saved "coins %var(by)": num;
+declare saved "xp %var(by)": num;
+declare saved "bag %uuid": list[str];
+declare saved "stash %uuid": list[str];
+declare saved "pack %uuid": num;          // 0 to 3
+declare saved "plate %uuid": num;
+declare saved "plate %var(id)": num;
+declare saved "raids %uuid": num;
+declare saved "outs %uuid": num;
+declare saved "worldSeed": num;
+declare global "sky": str;                // "day", "dusk", "night", "storm"
+declare global "skyEnds": num;
+
+declare global "at %var(foe)": loc;
+declare global "at %var(who)": loc;
+declare global "at %var(by)": loc;
+declare global "place %var(foe)": str;
+declare global "speed %var(foe)": num;
+declare global "low %var(foe)": num;
+declare global "ready %var(o)": num;
+declare global "mood %var(o)": num;
+declare global "still %var(o)": num;
+declare global "botAt %var(o)": vec;
+
+function now(): num { return game.ticksSinceStartup; }
+
+function mini(s: str): txt { return txt.parseExpression(s, allowed="Full"); }
+
+function dist3(a: loc, b: loc): num {
+    line x = a.x - b.x;
+    line y = a.y - b.y;
+    line z = a.z - b.z;
+    return num.root(x * x + y * y + z * z);
+}
+
+/** The unit vector a location faces. */
+function facing(l: loc): vec {
+    line flat = num.cos(l.pitch);
+    return vec(0 - num.sin(l.yaw) * flat, 0 - num.sin(l.pitch), num.cos(l.yaw) * flat);
+}
+
+function ahead(l: loc, d: num): loc {
+    line f = facing(l);
+    return loc(l.x + f.x * d, l.y + f.y * d, l.z + f.z * d, l.pitch, l.yaw);
+}
+
+/** `a`, turned to face `b`. */
+function towards(a: loc, b: loc): loc {
+    line x = b.x - a.x;
+    line z = b.z - a.z;
+    return loc(a.x, a.y, a.z, 0 - num.atan2(b.y - a.y, num.root(x * x + z * z)), num.atan2(0 - x, z));
+}
+
+/** 1 when no block stands between two spots. */
+function clear(a: loc, b: loc): num {
+    line d = dist3(a, b);
+    if (d < 0.6) {
+        return 1;
+    }
+    line hit: loc = game.raycast(towards(a, b), d, blockCollision="Solid blocks");
+    if (dist3(a, hit) > d - 0.45) {
+        return 1;
+    }
+    return 0;
+}
+
+function wrap(a: num): num { return (a + 540) % 360 - 180; }
+
+function part(s: str, sep: str, n: num): str {
+    line l = s.split(sep);
+    if (l.len() >= n) {
+        return l[n] as str;
+    }
+    return "";
+}
+
+function partNum(s: str, sep: str, n: num): num {
+    line p = part(s, sep, n);
+    if (p == "") {
+        return 0;
+    }
+    return num.parse(p);
+}
+
+function clockText(ticks: num): str {
+    line s = num.max(0, num.floor(ticks / 20));
+    line m = num.floor(s / 60);
+    line r = s % 60;
+    if (r < 10) {
+        return "%var(m):0%var(r)";
+    }
+    return "%var(m):%var(r)";
+}
+
+/** Everybody on the surface. */
+function raiders(): list[str] {
+    line out: list[str] = [];
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "raid") {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+function tell(id: str, s: str) {
+    select playersByName(id);
+    selected.sendMessage(mini(s));
+    select reset;
+}
+
+function announce(s: str) {
+    for (line p of raiders()) {
+        tell(p as str, s);
+    }
+}
+
+function removeEnts(ids: list[str]) {
+    if (ids.len() == 0) {
+        return;
+    }
+    select entitiesByName(ids);
+    selectedEntity.remove();
+    select reset;
+}
+
+/** The middle of the hub's floor on the plot. */
+function hubAt(): loc { return loc(500, 15, 500); }
+function hubSpawn(): loc { return loc(500.5, 16, 528.5, 0, 180); }

@@ -1,0 +1,533 @@
+// Every window. The client may show things being moved, but nothing moves unless
+// a click handled here moves it: the lists in "bag" and "stash" are the truth,
+// and the windows are drawn from them again after each click.
+
+declare global "menu %uuid": str;         // "", "loot", "stash", "shop", "bench", "board", "lift"
+declare global "page %uuid": num;
+declare global "picked %uuid": num;       // bag slot picked up in the plain inventory
+declare global "menuItems %uuid": list[str];
+
+function air(): item { return item("air"); }
+
+function label(model: str, name: str, lore: list[str]): item {
+    line out: list[txt] = [];
+    for (line l of lore) {
+        out.append(mini("<!i>" + (l as str)));
+    }
+    return item("paper").setModel("ll:" + model).setName(mini("<!i>" + name)).setLore(out);
+}
+
+function openMenu(kind: str, title: str) {
+    keepMag();
+    line rows: list[item] = [];
+    repeat (54) {
+        rows.append(air());
+    }
+    default.showInventoryMenu(rows);
+    default.setInventoryMenuName(mini("<#E8E2D0>" + title));
+    global "menu %uuid" = kind;
+    global "picked %uuid" = 0;
+    global "page %uuid" = 1;
+    drawMenu();
+}
+
+function drawMenu() {
+    line kind: str = global "menu %uuid";
+    if (kind == "loot") { drawLoot(); }
+    if (kind == "stash") { drawStash(); }
+    if (kind == "shop") { drawShop(); }
+    if (kind == "bench") { drawBench(); }
+    if (kind == "board") { drawBoard(); }
+    if (kind == "lift") { drawLiftMenu(); }
+}
+
+// ---- searching
+
+function drawLoot() {
+    line key: str = global "open %uuid";
+    line l: list = [];
+    if (global "boxHas".hasKeys(key)) {
+        l = global "boxHas"[key] as list;
+    }
+    repeat (line i to 45) {
+        if (i <= l.len()) {
+            default.setInventoryMenuItem(i, drawEntry(l[i] as str, "<#78E28C>Click to take"));
+        } else {
+            default.setInventoryMenuItem(i, air());
+        }
+    }
+    default.setInventoryMenuItem(50, label("btn_next", "<#F0A840>Take everything", []));
+}
+
+function lootTake(i: num) {
+    line key: str = global "open %uuid";
+    if (!global "boxHas".hasKeys(key)) {
+        default.closeInventory();
+        return;
+    }
+    line l: list[str] = global "boxHas"[key] as list[str];
+    if (i > l.len()) {
+        return;
+    }
+    line e = l[i] as str;
+    if (e == "") {
+        return;
+    }
+    // out of the box first: two raiders may be in it at once
+    l[i] = "";
+    global "boxHas"[key] = l;
+    line left = take(e);
+    if (left > 0) {
+        l[i] = part(e, ":", 1) + ":" + left;
+        if (gunNo(part(e, ":", 1)) > 0) {
+            l[i] = e;
+        }
+        global "boxHas"[key] = l;
+        note("<#DE4230>Your bag is full");
+        inside("ui_deny", 0.5);
+    } else {
+        inside("pickup", 0.6);
+        line id = part(e, ":", 1);
+        task(default.uuid, "get " + id, partNum(e, ":", 2));
+    }
+}
+
+// ---- the stash
+
+function stashSize(): num { return 135; }
+
+function drawStash() {
+    line first = (global "page %uuid" - 1) * 45;
+    repeat (line i to 45) {
+        default.setInventoryMenuItem(i, drawEntry(saved "stash %uuid"[first + i] as str, "<#78E28C>Click to take"));
+    }
+    line pg = global "page %uuid";
+    default.setInventoryMenuItem(50, label("btn_next", "<#F0A840>Locker %var(pg) of 3", ["<#8A8A80>Click for the next one", "<#8A8A80>Click things in your bag to store them"]));
+}
+
+function stashTake(i: num) {
+    line at = (global "page %uuid" - 1) * 45 + i;
+    line e = saved "stash %uuid"[at] as str;
+    if (e == "") {
+        return;
+    }
+    saved "stash %uuid"[at] = "";
+    line left = take(e);
+    if (left > 0) {
+        saved "stash %uuid"[at] = part(e, ":", 1) + ":" + left;
+        if (gunNo(part(e, ":", 1)) > 0) {
+            saved "stash %uuid"[at] = e;
+        }
+        inside("ui_deny", 0.5);
+    } else {
+        inside("pickup", 0.5);
+    }
+}
+
+function stashPut(i: num) {
+    line e = saved "bag %uuid"[i] as str;
+    if (e == "") {
+        return;
+    }
+    line first = (global "page %uuid" - 1) * 45 + 1;
+    line got = pour(saved "stash %uuid", e, first, first + 44);
+    if ((got[2] as num) > 0) {
+        got = pour(saved "stash %uuid", e, 1, stashSize());
+    }
+    saved "stash %uuid" = got[1] as list[str];
+    line left = got[2] as num;
+    saved "bag %uuid"[i] = "";
+    if (left > 0) {
+        saved "bag %uuid"[i] = part(e, ":", 1) + ":" + left;
+        if (gunNo(part(e, ":", 1)) > 0) {
+            saved "bag %uuid"[i] = e;
+        }
+    }
+    drawSlot(i);
+    inside("cloth", 0.4);
+}
+
+// ---- the trader
+
+/** What is for sale: entries, in the order of the window. */
+function shopStock(): list[str] {
+    return ["rook:1:14", "wasp:1:32", "latch:1:10", "marrow:1:30", "breaker:1:6", "longreach:1:5", "gristle:1:75", "", "",
+        "ammo_light:60", "ammo_medium:60", "ammo_shell:24", "ammo_heavy:40", "", "", "", "", "",
+        "bandage:1", "shield_cell:1", "stim:1", "medkit:1", "", "frag:1", "lure:1", "flare:1", "keycard:1",
+        "pack1:1", "pack2:1", "pack3:1", "", "plate1:1", "plate2:1", "plate3:1", "", ""];
+}
+
+/** What an entry costs to buy. */
+function priceOf(e: str): num {
+    line id = part(e, ":", 1);
+    line g = gunNo(id);
+    if (g > 0) {
+        return gunCosts()[g] as num;
+    }
+    return num.ceil(worthOf(id) * partNum(e, ":", 2) * 1.6);
+}
+
+function drawShop() {
+    line l = shopStock();
+    line c = saved "coins %uuid";
+    repeat (line i to 45) {
+        if (i <= l.len() && (l[i] as str) != "") {
+            line cost = priceOf(l[i] as str);
+            line col: str = "#78E28C";
+            if (cost > c) {
+                col = "#DE4230";
+            }
+            default.setInventoryMenuItem(i, drawEntry(l[i] as str, "<" + col + ">Buy for %var(cost) marks"));
+        } else {
+            default.setInventoryMenuItem(i, air());
+        }
+    }
+    default.setInventoryMenuItem(50, label("music_box", "<#F0A840>%var(c) marks", ["<#8A8A80>Click things in your bag to sell them"]));
+}
+
+function shopBuy(i: num) {
+    line l = shopStock();
+    if (i > l.len()) {
+        return;
+    }
+    line e = l[i] as str;
+    if (e == "") {
+        return;
+    }
+    line cost = priceOf(e);
+    if (saved "coins %uuid" < cost) {
+        inside("ui_deny", 0.6);
+        return;
+    }
+    line left = take(e);
+    if (left > 0) {
+        if (gunNo(part(e, ":", 1)) == 0) {
+            spend(part(e, ":", 1), partNum(e, ":", 2) - left);
+        }
+        note("<#DE4230>Your bag is full");
+        inside("ui_deny", 0.6);
+        return;
+    }
+    saved "coins %uuid" -= cost;
+    inside("ui_buy", 0.7);
+}
+
+function shopSell(i: num) {
+    line e = saved "bag %uuid"[i] as str;
+    if (e == "") {
+        return;
+    }
+    saved "coins %uuid" += worthOf(part(e, ":", 1)) * num.max(1, partNum(e, ":", 2));
+    saved "bag %uuid"[i] = "";
+    drawSlot(i);
+    inside("ui_buy", 0.5);
+}
+
+// ---- the workbench
+
+/** Recipes: "result|id:n,id:n". */
+function recipes(): list[str] {
+    return ["bandage:2|cloth:3", "medkit:1|bandage:2,chem:2,cloth:2", "stim:1|chem:3", "shield_cell:2|circuit:1,wiring:2", "frag:2|scrap:4,chem:2", "lure:1|circuit:1,optic:1,scrap:2", "flare:1|chem:4,fuel_cell:1,circuit:2",
+        "ammo_medium:40|scrap:3,chem:1", "ammo_heavy:20|scrap:4,chem:2", "pack2:1|cloth:12,alloy:2,wiring:4", "pack3:1|pack2:1,alloy:6,servo:4", "plate2:1|plate1:1,alloy:4,circuit:3", "plate3:1|plate2:1,warden_core:1,alloy:8", "keycard:1|circuit:4,optic:2"];
+}
+
+/** Does the player have all of "id:n,id:n", in the bag or the stash? */
+function hasAll(cost: str): num {
+    for (line c of cost.split(",")) {
+        line id = part(c as str, ":", 1);
+        line n = countOf(id);
+        for (line e of saved "stash %uuid") {
+            if (part(e as str, ":", 1) == id) {
+                n += partNum(e as str, ":", 2);
+            }
+        }
+        if (n < partNum(c as str, ":", 2)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Pay it: from the bag, then the stash. */
+function payAll(cost: str) {
+    for (line c of cost.split(",")) {
+        line id = part(c as str, ":", 1);
+        line n = partNum(c as str, ":", 2);
+        n -= spend(id, n);
+        repeat (line i to stashSize()) {
+            line e = saved "stash %uuid"[i] as str;
+            if (n > 0 && part(e, ":", 1) == id) {
+                line has = partNum(e, ":", 2);
+                line use = num.min(has, n);
+                n -= use;
+                saved "stash %uuid"[i] = "";
+                if (has > use) {
+                    saved "stash %uuid"[i] = id + ":" + (has - use);
+                }
+            }
+        }
+    }
+}
+
+function costLines(cost: str): list[str] {
+    line out: list[str] = [];
+    for (line c of cost.split(",")) {
+        line id = part(c as str, ":", 1);
+        line n = partNum(c as str, ":", 2);
+        line col: str = "#DE4230";
+        if (hasAll(c as str) == 1) {
+            col = "#78E28C";
+        }
+        out.append("<" + col + ">%var(n) x " + nameOfItem(id));
+    }
+    return out;
+}
+
+/** What the next step of tuning gun g costs. */
+function tuneCost(g: num): str {
+    return (["scrap:8,servo:1", "alloy:2,servo:3,optic:1", "alloy:5,harrow_core:2,optic:2"])[num.min(3, tuneOf(g) + 1)] as str;
+}
+
+function drawBench() {
+    line l = recipes();
+    repeat (line i to 27) {
+        if (i <= l.len()) {
+            line r = l[i] as str;
+            line e = part(r, "|", 1);
+            line id = part(e, ":", 1);
+            line n = partNum(e, ":", 2);
+            default.setInventoryMenuItem(i, label(id, "<" + colourOf(id) + ">" + nameOfItem(id) + " <#8A8A80>x %var(n)", costLines(part(r, "|", 2))));
+        } else {
+            default.setInventoryMenuItem(i, air());
+        }
+    }
+    repeat (line g to 7) {
+        line lvl = tuneOf(g);
+        line lore: list[str] = ["<#8A8A80>Tuning <#F0A840>" + ("*").repeat(lvl) + "<#4A4A46>" + ("*").repeat(3 - lvl), "<#8A8A80>Each step: 7% harder, 10% steadier"];
+        if (lvl < 3) {
+            for (line c of costLines(tuneCost(g))) {
+                lore.append(c as str);
+            }
+        } else {
+            lore.append("<#F0A840>As good as it gets");
+        }
+        default.setInventoryMenuItem(37 + g, label(gunIds()[g] as str, "<#E8E2D0>" + (gunNames()[g] as str), lore));
+    }
+    default.setInventoryMenuItem(50, label("servo", "<#F0A840>Workbench", ["<#8A8A80>Uses parts from your bag and stash"]));
+}
+
+function benchMake(i: num) {
+    line l = recipes();
+    if (i <= l.len()) {
+        line r = l[i] as str;
+        line cost = part(r, "|", 2);
+        if (hasAll(cost) == 0) {
+            inside("ui_deny", 0.6);
+            return;
+        }
+        payAll(cost);
+        line e = part(r, "|", 1);
+        if (take(e) > 0) {
+            line got = pour(saved "stash %uuid", e, 1, stashSize());
+            saved "stash %uuid" = got[1] as list[str];
+        }
+        inside("bolt", 0.8);
+        inside("quest_done", 0.3);
+        task(default.uuid, "make", 1);
+    } else if (i >= 38 && i <= 44) {
+        line g = i - 37;
+        if (tuneOf(g) >= 3 || hasAll(tuneCost(g)) == 0) {
+            inside("ui_deny", 0.6);
+            return;
+        }
+        payAll(tuneCost(g));
+        while (saved "tune %uuid".len() < 7) {
+            saved "tune %uuid".append(0);
+        }
+        saved "tune %uuid"[g] = (saved "tune %uuid"[g] as num) + 1;
+        inside("pump", 0.8);
+        inside("quest_done", 0.4);
+    }
+}
+
+// ---- the lift
+
+function drawLiftMenu() {
+    line w: str = global "worldState";
+    line up: str = "<#78E28C><b>GO UP";
+    if (w != "ready") {
+        up = "<#DE4230>The surface is shifting";
+    }
+    line n = raiders().len();
+    line worth = bagWorth();
+    default.setInventoryMenuItem(23, label("btn_next", up, ["<#B8B4A4>" + skyText(), "<#8A8A80>Raiders up there: <#E8E2D0>%var(n)", "<#8A8A80>Time on the surface: <#E8E2D0>20 minutes", "", "<#8A8A80>You carry <#F0A840>%var(worth) marks <#8A8A80>and lose it all if you die"]));
+    line a = saved "raids %uuid";
+    line b = saved "outs %uuid";
+    line x = saved "xp %uuid";
+    line lv = num.floor(num.root(x / 60)) + 1;
+    default.setInventoryMenuItem(5, label("harrow_core", "<#F0A840>Raider, rank %var(lv)", ["<#8A8A80>Raids <#E8E2D0>%var(a)   <#8A8A80>Got out <#E8E2D0>%var(b)", "<#8A8A80>Experience <#E8E2D0>%var(x)"]));
+}
+
+// ---- clicks
+
+playerevent clickMenuSlot {
+    event.cancel();
+    line i = event.clickedSlotIndex;
+    line kind: str = global "menu %uuid";
+    if (kind == "loot") {
+        if (i <= 45) {
+            lootTake(i);
+        } else if (i == 50) {
+            repeat (line k to 45) {
+                lootTake(k);
+            }
+        }
+    } else if (kind == "stash") {
+        if (i <= 45) {
+            stashTake(i);
+        } else if (i == 50) {
+            global "page %uuid" = global "page %uuid" % 3 + 1;
+            inside("ui_click", 0.6);
+        }
+    } else if (kind == "shop") {
+        shopBuy(i);
+    } else if (kind == "bench") {
+        benchMake(i);
+    } else if (kind == "board") {
+        boardClick(i);
+    } else if (kind == "lift") {
+        if (i == 23) {
+            start deploy();
+        }
+        return;
+    }
+    drawMenu();
+}
+
+playerevent clickInventorySlot {
+    event.cancel();
+    line i = event.clickedSlotIndex;
+    if (i < 1 || i > 36) {
+        return;
+    }
+    keepMag();
+    line kind: str = global "menu %uuid";
+    line e = saved "bag %uuid"[i] as str;
+    if (kind == "stash") {
+        stashPut(i);
+        drawMenu();
+        return;
+    }
+    if (kind == "shop") {
+        shopSell(i);
+        drawMenu();
+        return;
+    }
+    if (kind == "loot") {
+        // put things back in
+        line key: str = global "open %uuid";
+        if (e != "" && global "boxHas".hasKeys(key)) {
+            line l: list = global "boxHas"[key] as list;
+            l.append(e);
+            global "boxHas"[key] = l;
+            saved "bag %uuid"[i] = "";
+            drawSlot(i);
+            inside("cloth", 0.4);
+        }
+        drawMenu();
+        return;
+    }
+    // the bag by itself: click one slot, then another. Packs and plates are put on.
+    line id = part(e, ":", 1);
+    if (id.startsWith("pack") && num.parse(id.replace("pack", "")) > saved "pack %uuid") {
+        line old = saved "pack %uuid";
+        saved "pack %uuid" = num.parse(id.replace("pack", ""));
+        saved "bag %uuid"[i] = "";
+        if (old > 0) {
+            saved "bag %uuid"[i] = "pack%var(old):1";
+        }
+        inside("cloth", 0.7);
+        drawBag();
+        return;
+    }
+    if (id.startsWith("plate") && num.parse(id.replace("plate", "")) > saved "plate %uuid") {
+        line old = saved "plate %uuid";
+        saved "plate %uuid" = num.parse(id.replace("plate", ""));
+        saved "bag %uuid"[i] = "";
+        if (old > 0) {
+            saved "bag %uuid"[i] = "plate%var(old):1";
+        }
+        inside("shield_up", 0.6);
+        if (global "place %uuid" == "hub") {
+            global "sh %uuid" = shieldMax();
+        }
+        drawBag();
+        return;
+    }
+    line from = global "picked %uuid";
+    if (from == 0) {
+        if (e != "") {
+            global "picked %uuid" = i;
+            default.setItemInSlot(drawEntry(e, "<#F0A840>Now click where it goes").setGlowing(glowing="Enable"), i);
+            inside("ui_click", 0.5);
+        }
+        return;
+    }
+    global "picked %uuid" = 0;
+    if (i > bagSize()) {
+        drawSlot(from);
+        return;
+    }
+    line a = saved "bag %uuid"[from] as str;
+    // guns and nothing else in the first two slots
+    if ((i <= 2 && gunNo(part(a, ":", 1)) == 0) || (from <= 2 && e != "" && gunNo(id) == 0)) {
+        note("<#8A8A80>The first two slots are for guns");
+        inside("ui_deny", 0.5);
+        drawSlot(from);
+        return;
+    }
+    if (from != i && part(a, ":", 1) == id && stackOf(id) > 1) {
+        line both = partNum(a, ":", 2) + partNum(e, ":", 2);
+        line keep = num.min(stackOf(id), both);
+        saved "bag %uuid"[i] = id + ":" + keep;
+        saved "bag %uuid"[from] = "";
+        if (both > keep) {
+            saved "bag %uuid"[from] = id + ":" + (both - keep);
+        }
+    } else {
+        saved "bag %uuid"[i] = a;
+        saved "bag %uuid"[from] = e;
+    }
+    inside("cloth", 0.4);
+    drawSlot(from);
+    drawSlot(i);
+    if (i <= 9 || from <= 9) {
+        reGrip();
+    }
+}
+
+/** The thing in hand may have changed under us: take it up again. */
+function reGrip() {
+    line s = global "slot %uuid";
+    global "slot %uuid" = 9;
+    line g = gunNo(part(saved "bag %uuid"[s] as str, ":", 1));
+    global "slot %uuid" = s;
+    global "reload %uuid" = 0;
+    global "frame %uuid" = -1;
+    if (g > 0 && s <= 2) {
+        global "mag %uuid" = partNum(saved "bag %uuid"[s] as str, ":", 3);
+        countSpare();
+        play("raise");
+    }
+    pace_();
+}
+
+playerevent closeInventory {
+    global "menu %uuid" = "";
+    global "open %uuid" = "";
+    global "picked %uuid" = 0;
+    if (global "ready %uuid" == 1) {
+        drawBag();
+        reGrip();
+    }
+}

@@ -1,0 +1,26 @@
+// The resource pack. tools/build_pack.py --publish writes the address.
+
+function packUrl(): str {
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-extraction_shooter/pack-dist/lastlift-7953dc84c483.zip";
+}
+
+function sendPack() {
+    default.sendResourcePack(packUrl());
+}
+
+playerevent resourcePackLoad {
+    line tries = 0;
+    while (global "ready %uuid" != 1 && tries < 200) {
+        tries += 1;
+        wait(1);
+    }
+    lookThrough();
+    drawBag();
+    equip(1);
+    global "bedAt %uuid" = 0;
+    default.sendTitle(mini("<#F0A840><b>LAST LIFT"), mini("<#B8B4A4>The Cistern, forty metres down"), 70, 12, 24);
+}
+
+playerevent resourcePackDecline {
+    default.sendMessage(mini("<#DE4230>Last Lift is all in its resource pack: <#B8B4A4>guns, machines, sound. Allow server packs, then type <#E8E2D0>@pack"));
+}

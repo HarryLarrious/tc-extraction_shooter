@@ -529,7 +529,7 @@ def main():
         for k in [k for k in clips if k.startswith(("warden_", "bastion_", "howler_", "skitter_alert", "machine_shot", "drone_alert", "part_break", "lift_siren", "rocket"))]:
             clips[f"{k}_far"] = distant(clips[k], 1100, min(3.4, len(clips[k]) / SR + 1.2))
             clips[f"{k}_muffled"] = muffled(clips[k], 340)
-        for k in ("drone_loop",):
+        for k in ("drone_loop", "amb_wind", "amb_storm", "amb_rain"):
             clips[f"{k}_muffled"] = muffled(clips[k], 300)
         clips = {k: v for k, v in clips.items() if only in k}
         done = list(pool.map(write, clips.items()))

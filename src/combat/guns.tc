@@ -1,0 +1,472 @@
+// Guns. Hold right click to fire (the client repeats that click every 4 ticks,
+// so each one means "the trigger is down a little longer"), left click aims,
+// F reloads. Shots leave on their own clock, gunTick, more than one a tick if
+// the gun is that fast.
+//
+// What is seen in hand is one item whose first model number picks a frame
+// (tools/gen_guns.py FRAMES): an animation is a list of frames by age.
+
+declare global "slot %uuid": num;
+declare global "mag %uuid": num;
+declare global "spare %uuid": num;
+declare global "trigger %uuid": num;
+declare global "nextShot %uuid": num;
+declare global "lastShot %uuid": num;
+declare global "heat %uuid": num;         // how far up a burst has climbed
+declare global "ads %uuid": num;
+declare global "reload %uuid": num;       // tick it ends, 0 not reloading
+declare global "reloadFrom %uuid": num;
+declare global "anim %uuid": str;
+declare global "animAt %uuid": num;
+declare global "frame %uuid": num;
+declare global "stim %uuid": num;         // ends
+declare global "roofed %uuid": num;
+declare global "use %uuid": num;          // tick a held supply is done, 0 none
+declare global "useFrom %uuid": num;
+declare saved "tune %uuid": list[num];    // upgrades per gun, 0 to 3
+
+function heldGun(): num {
+    line s = global "slot %uuid";
+    if (s > 2) {
+        return 0;
+    }
+    return gunNo(part(saved "bag %uuid"[s] as str, ":", 1));
+}
+
+function gunStat(g: num, k: num): num { return (gunSpecs()[g] as list)[k] as num; }
+
+/** Write the live magazine back into the bag. */
+function keepMag() {
+    line s = global "slot %uuid";
+    line g = heldGun();
+    if (g > 0) {
+        saved "bag %uuid"[s] = (gunIds()[g] as str) + ":1:" + global "mag %uuid";
+    }
+}
+
+function countSpare() {
+    line g = heldGun();
+    if (g > 0) {
+        global "spare %uuid" = countOf(gunAmmo()[g] as str);
+        if (global "place %uuid" != "raid") {
+            global "spare %uuid" = 999;
+        }
+    }
+}
+
+function play(anim: str) {
+    global "anim %uuid" = anim;
+    global "animAt %uuid" = now();
+}
+
+/** Take slot s in hand. */
+function equip(s: num) {
+    keepMag();
+    if (global "ads %uuid" == 1) {
+        aim(0);
+    }
+    global "slot %uuid" = s;
+    global "reload %uuid" = 0;
+    global "use %uuid" = 0;
+    global "trigger %uuid" = 0;
+    global "heat %uuid" = 0;
+    global "frame %uuid" = -1;
+    global "nextShot %uuid" = now() + 7;
+    line g = heldGun();
+    if (g > 0) {
+        global "mag %uuid" = partNum(saved "bag %uuid"[s] as str, ":", 3);
+        countSpare();
+        play("raise");
+        hear("cloth", global "at %uuid", 8, 0.35, 0);
+    }
+    pace_();
+}
+
+/** Walking speed for what is carried and done. */
+function pace_() {
+    line v = 0.1;
+    line g = heldGun();
+    if (g > 0) {
+        v = v * gunStat(g, 13);
+        if (global "ads %uuid" == 1) {
+            v = v * 0.62;
+        }
+    }
+    if (now() < global "stim %uuid") {
+        v = v * 1.22;
+    }
+    if (global "use %uuid" > 0) {
+        v = v * 0.5;
+    }
+    default.setMovementAttribute(v, attr="Walking speed");
+}
+
+function aim(want: num) {
+    line g = heldGun();
+    if (g == 0 && want == 1) {
+        return;
+    }
+    global "ads %uuid" = want;
+    if (want == 1) {
+        play("aim");
+    } else {
+        play("unaim");
+    }
+    hearFor(default.uuid, "ads", global "at %uuid", 5, 0.4, 0, 1);
+    lookThrough();
+    pace_();
+}
+
+/** The picture: the hour's grade, the zoom, and the red haze close to death. */
+function lookThrough() {
+    line fx: list[str] = ["ll:grade_hub"];
+    if (global "place %uuid" == "raid") {
+        fx = ["ll:grade_" + global "sky"];
+    }
+    line g = heldGun();
+    if (global "ads %uuid" == 1 && g > 0) {
+        fx.append("ll:zoom_" + num.round(gunStat(g, 12) * 100));
+    }
+    if (global "hp %uuid" <= 28 && global "place %uuid" == "raid") {
+        fx.append("ll:hurt");
+    }
+    default.setPostEffects(fx);
+}
+
+function startReload() {
+    line g = heldGun();
+    if (g == 0 || global "reload %uuid" > 0 || global "mag %uuid" >= gunStat(g, 3)) {
+        return;
+    }
+    countSpare();
+    if (global "spare %uuid" <= 0) {
+        note("<#DE4230>No " + nameOfItem(gunAmmo()[g] as str));
+        inside("dry", 0.6);
+        return;
+    }
+    if (global "ads %uuid" == 1) {
+        aim(0);
+    }
+    global "reloadFrom %uuid" = now();
+    global "reload %uuid" = now() + gunStat(g, 4);
+    play("load");
+}
+
+function endReload() {
+    line g = heldGun();
+    global "reload %uuid" = 0;
+    if (g == 0) {
+        return;
+    }
+    line want = gunStat(g, 3) - global "mag %uuid";
+    if (global "place %uuid" == "raid") {
+        want = spend(gunAmmo()[g] as str, want);
+    }
+    global "mag %uuid" += want;
+    global "heat %uuid" = 0;
+    keepMag();
+    countSpare();
+    play("idle");
+}
+
+/** The frame an animation shows at this age, or "" when it is over. */
+function frameOf(anim: str, age: num, g: num): str {
+    if (anim == "fire") {
+        return part("fire1,fire1,fire2,fire3,", ",", age + 1);
+    }
+    if (anim == "adsfire") {
+        return part("adsfire1,adsfire1,adsfire2,", ",", age + 1);
+    }
+    if (anim == "raise") {
+        return part("raise1,raise1,raise2,raise2,", ",", age + 1);
+    }
+    if (anim == "aim" || anim == "unaim") {
+        return part("half,half,", ",", age + 1);
+    }
+    if (anim == "load") {
+        line n = num.floor(age / gunStat(g, 4) * 9) + 1;
+        if (n <= 9) {
+            return "load" + n;
+        }
+    }
+    return "";
+}
+
+/** Every tick: which frame, and the sounds that go with a reload. */
+function drawGun(g: num) {
+    line anim: str = global "anim %uuid";
+    line age = now() - global "animAt %uuid";
+    line name: str = frameOf(anim, age, g);
+    if (name == "") {
+        name = "idle";
+        if (global "ads %uuid" == 1) {
+            name = "ads";
+        } else if (default.isSprinting() && global "speed %uuid" > 0.16) {
+            name = "sprint";
+        } else if (global "mag %uuid" <= 0) {
+            name = "dryhold";
+        }
+    }
+    line n = frameNo(name);
+    if (n == global "frame %uuid") {
+        return;
+    }
+    global "frame %uuid" = n;
+    line id: str = gunIds()[g] as str;
+    line it: item = item("paper").setModel("ll:" + id).setModelDataNumbers(n).setName(mini("<!i><" + colourOf(id) + ">" + (gunNames()[g] as str)));
+    default.setItemInSlot(it, global "slot %uuid");
+    if (anim == "load") {
+        line s: str = "";
+        if (id == "breaker") {
+            if (name == "load2" || name == "load4" || name == "load6") { s = "shell"; }
+            if (name == "load8") { s = "pump"; }
+        } else {
+            if (name == "load2") { s = "mag_out"; }
+            if (name == "load6") { s = "mag_in"; }
+            if (name == "load8") { s = "bolt"; }
+        }
+        if (s != "") {
+            hear(s, global "at %uuid", 14, 0.8, 0);
+        }
+    }
+}
+
+function gunTick() {
+    line t = now();
+    line g = heldGun();
+    if (g == 0) {
+        return;
+    }
+    drawGun(g);
+    if (global "reload %uuid" > 0) {
+        if (t >= global "reload %uuid") {
+            endReload();
+        }
+        return;
+    }
+    if (global "heat %uuid" > 0 && t - global "lastShot %uuid" > 4) {
+        global "heat %uuid" = num.max(0, global "heat %uuid" - 0.8);
+    }
+    if (t > global "trigger %uuid" || t < global "nextShot %uuid" || mayShoot() == 0) {
+        return;
+    }
+    if (global "mag %uuid" <= 0) {
+        inside("dry", 0.7);
+        global "trigger %uuid" = 0;
+        global "nextShot %uuid" = t + 8;
+        startReload();
+        return;
+    }
+    line gapT = gunStat(g, 2);
+    line next = global "nextShot %uuid";
+    if (t - next > 1) {
+        next = t;
+    }
+    line shots = 0;
+    while (next <= t && global "mag %uuid" > 0 && shots < 3) {
+        next += gapT;
+        shots += 1;
+        fire(g);
+    }
+    if (gunStat(g, 14) == 0) {
+        global "trigger %uuid" = 0;        // one pull, one shot
+    }
+    global "nextShot %uuid" = next;
+    global "lastShot %uuid" = t;
+}
+
+/** 1 on the surface, and on the hub's range. */
+function mayShoot(): num {
+    if (global "place %uuid" == "raid") {
+        return 1;
+    }
+    line me: loc = global "at %uuid";
+    if (global "place %uuid" == "hub" && me.z < 466) {
+        return 1;
+    }
+    note("<#8A8A80>Not in here. The range is through the north door");
+    return 0;
+}
+
+function tuneOf(g: num): num {
+    if (saved "tune %uuid".len() < g) {
+        return 0;
+    }
+    return saved "tune %uuid"[g] as num;
+}
+
+function fire(g: num) {
+    global "mag %uuid" -= 1;
+    line up = tuneOf(g);
+    line ads = global "ads %uuid";
+    line heat = global "heat %uuid";
+    global "heat %uuid" = num.min(12, heat + 1);
+    // where it goes: the climb of a burst, then a cone
+    line hold = 1 - 0.1 * up;
+    line spread = gunStat(g, 5);
+    if (ads == 1) {
+        spread = gunStat(g, 6);
+        hold = hold * 0.72;
+    }
+    if (global "low %uuid" == 1) {
+        spread = spread * 0.75;
+        hold = hold * 0.8;
+    }
+    if (now() < global "stim %uuid") {
+        spread = spread * 0.7;
+    }
+    spread += global "speed %uuid" * 9 * (1.3 - ads);
+    if (!default.isGrounded()) {
+        spread += 3;
+    }
+    line kickUp = gunStat(g, 7) * hold * (0.35 + 0.65 * num.min(1, heat / 6));
+    if (heat < 0.5) {
+        kickUp = 0;
+    }
+    kickUp = kickUp * num.min(heat, 7) * 0.5;
+    line kickSide = gunStat(g, 8) * hold * num.sin(heat * 47) * num.min(1, heat / 4);
+    line eye: loc = default.eyeLocation;
+    line pellets = gunStat(g, 11);
+    line hits: dict = {};
+    repeat (pellets) {
+        line turn = num.randomd(0, 360);
+        line off = spread * num.root(num.randomd(0, 1));
+        line aimAt = loc(eye.x, eye.y, eye.z, num.clamp(eye.pitch - kickUp + num.sin(turn) * off, -90, 90), eye.yaw + kickSide + num.cos(turn) * off);
+        bullet(g, aimAt, 1 + 0.07 * up);
+    }
+    // seen and heard
+    line id: str = gunIds()[g] as str;
+    if (ads == 1) {
+        play("adsfire");
+    } else {
+        play("fire");
+    }
+    global "frame %uuid" = -1;
+    line loud = gunStat(g, 15);
+    hearFor(default.uuid, id, eye, 400, 0.85, 1, 1);
+    line me: str = default.uuid;
+    for (line p of game.plotPlayerUUIDs) {
+        line o: str = p as str;
+        if (o != me) {
+            if (global "ready %var(o)" == 1) {
+                hearFor(o, id, eye, loud * 4.2, 1, 1, 0);
+            }
+        }
+    }
+    line f = facing(eye);
+    line side = 0.26 * (1 - ads);
+    line muzzle: loc = loc(eye.x + f.x * 1.35 - num.cos(eye.yaw) * side, eye.y + f.y * 1.35 - 0.16, eye.z + f.z * 1.35 - num.sin(eye.yaw) * side);
+    allPlayers.displayParticleEffect(par("Small Flame"), muzzle);
+    if (num.randomd(0, 1) < 0.4) {
+        allPlayers.displayParticleEffect(par("Smoke"), muzzle);
+    }
+    if (id != "breaker" && id != "longreach") {
+        hearFor(me, "case", global "at %uuid", 6, 0.2, 0, 1);
+    }
+    if (global "place %uuid" == "raid") {
+        botNoise(eye, loud);
+    }
+    keepMag();
+}
+
+/** One bullet: the nearest of wall, machine and raider along the line. */
+function bullet(g: num, from: loc, boost: num) {
+    line f = facing(from);
+    line far = 190;
+    line wall: loc = game.raycast(from, far, blockCollision="Solid blocks");
+    line reach = dist3(from, wall);
+    line me: str = default.uuid;
+    // machines: spheres (see botSpots)
+    line who = 0;
+    line weak = 0;
+    line spotR = 0;
+    for (line b of global "bots") {
+        line n = b as num;
+        line at: vec = global "botAt %var(n)";
+        line x = at.x - from.x;
+        line y = at.y - from.y;
+        line z = at.z - from.z;
+        line along = x * f.x + y * f.y + z * f.z;
+        line size = global "botSize %var(n)";
+        if (along > 0 - size && along < reach + size) {
+            line miss = x * x + y * y + z * z - along * along;
+            if (miss < size * size) {
+                for (line q of botSpots(n)) {
+                    line s: list = q as list;
+                    line c: vec = s[1] as vec;
+                    line cx = c.x - from.x;
+                    line cy = c.y - from.y;
+                    line cz = c.z - from.z;
+                    line r = s[2] as num;
+                    line t = cx * f.x + cy * f.y + cz * f.z;
+                    line d2 = cx * cx + cy * cy + cz * cz - t * t;
+                    if (d2 < r * r && t > 0) {
+                        line hit = t - num.root(r * r - d2);
+                        if (hit < reach) {
+                            reach = num.max(0.1, hit);
+                            who = n;
+                            weak = s[3] as num;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // raiders
+    line foe: str = "";
+    line head = 0;
+    if (global "place %uuid" == "raid") {
+        line flat = f.x * f.x + f.z * f.z;
+        for (line p of raiders()) {
+            line id: str = p as str;
+            if (id != me && flat > 0.001) {
+                line at: loc = global "at %var(id)";
+                line x = at.x - from.x;
+                line z = at.z - from.z;
+                line t = (x * f.x + z * f.z) / flat;
+                if (t > 0.2 && t < reach) {
+                    line ox = x - f.x * t;
+                    line oz = z - f.z * t;
+                    line y = from.y + f.y * t - at.y;
+                    line top = 1.85 - 0.35 * global "low %var(id)";
+                    if (ox * ox + oz * oz < 0.13 && y > -0.05 && y < top) {
+                        reach = t;
+                        foe = id;
+                        who = 0;
+                        head = 0;
+                        if (y > top - 0.46) {
+                            head = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    line end: loc = ahead(from, reach);
+    if (reach > 5) {
+        line side = 0.2 * (1 - global "ads %uuid");
+        allPlayers.displayParticleRay(par("Electric Spark"), loc(from.x + f.x * 2.4 - num.cos(from.yaw) * side, from.y + f.y * 2.4 - 0.14, from.z + f.z * 2.4 - num.sin(from.yaw) * side), vec(f.x * (reach - 2.6), f.y * (reach - 2.6), f.z * (reach - 2.6)), 3.4);
+    }
+    whip(from, end, me);
+    // damage falls away past the gun's range
+    line near = gunStat(g, 9);
+    line dmg = gunStat(g, 1) * boost;
+    if (reach > near) {
+        dmg = dmg * (1 - (1 - gunStat(g, 10)) * num.min(1, (reach - near) / near));
+    }
+    if (who > 0) {
+        hitBot(who, dmg, weak, end, me);
+    } else if (foe != "") {
+        if (head == 1) {
+            dmg = dmg * 1.8;
+        }
+        allPlayers.displayParticleEffect(par("Damage Indicator"), end);
+        inside("hit_mark", 0.7);
+        hurt(foe, dmg, me, gunNames()[g] as str);
+    } else if (reach < far - 1) {
+        line back: loc = ahead(from, reach - 0.12);
+        allPlayers.displayParticleEffect(par("Smoke"), back);
+        allPlayers.displayParticleEffect(par("Critical Hit"), back);
+        hear("hit_dirt", back, 26, 0.35, 0);
+    }
+}
