@@ -665,6 +665,15 @@ function hitBot(n: num, dmg: num, weak: num, at: loc, by: str) {
     line push = (p - vec(at.x, p.y, at.z)) * (num.min(0.5, dmg / botStat(k, 1) * 3));
     global "botKick %var(n)" = global "botKick %var(n)" + push;
     if (global "still %var(n)" == 1) {
+        // the range tells you what you did
+        line shown = num.round(real * 10) / 10;
+        line how: str = "<#E8E2D0>";
+        if (weak == 1) {
+            how = "<#F0A840><b>WEAK SPOT ";
+        }
+        select playersByName(by);
+        selected.sendTitle(mini(""), mini(how + "%var(shown)"), 12, 0, 8);
+        select reset;
         return;
     }
     global "botHp %var(n)" -= real;
@@ -777,6 +786,8 @@ process botLoop() {
     global "botRun" += 1;
     line run = global "botRun";
     while (global "botRun" == run && game.playerCount > 0) {
+        global "botBeat" += 1;
+        global "botAlive" = now();
         for (line b of global "bots") {
             line n = b as num;
             line p: vec = global "botAt %var(n)";
@@ -788,6 +799,10 @@ process botLoop() {
     }
 }
 declare global "botRun": num;
+declare global "botBeat": num;
+declare global "worldBeat": num;
+declare global "botAlive": num;
+declare global "worldAlive": num;
 
 function nearRaider(p: vec, d: num): num {
     for (line r of game.plotPlayerUUIDs) {

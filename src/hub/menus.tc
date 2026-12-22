@@ -18,12 +18,12 @@ function label(model: str, name: str, lore: list[str]): item {
 }
 
 function openMenu(kind: str, title: str) {
-    keepMag();
     line rows: list[item] = [];
-    repeat (54) {
+    repeat (27) {
         rows.append(air());
     }
     default.showInventoryMenu(rows);
+    default.expandInventoryMenu(rows);
     default.setInventoryMenuName(mini("<#E8E2D0>" + title));
     global "menu %uuid" = kind;
     global "picked %uuid" = 0;
@@ -372,7 +372,10 @@ function drawLiftMenu() {
 
 playerevent clickMenuSlot {
     event.cancel();
-    line i = event.clickedSlotIndex;
+    menuClick(event.clickedSlotIndex);
+}
+
+function menuClick(i: num) {
     line kind: str = global "menu %uuid";
     if (kind == "loot") {
         if (i <= 45) {
@@ -406,11 +409,13 @@ playerevent clickMenuSlot {
 
 playerevent clickInventorySlot {
     event.cancel();
-    line i = event.clickedSlotIndex;
+    bagClick(event.clickedSlotIndex);
+}
+
+function bagClick(i: num) {
     if (i < 1 || i > 36) {
         return;
     }
-    keepMag();
     line kind: str = global "menu %uuid";
     line e = saved "bag %uuid"[i] as str;
     if (kind == "stash") {

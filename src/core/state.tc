@@ -158,4 +158,4 @@ function removeEnts(ids: list[str]) {
 
 /** The middle of the hub's floor on the plot. */
 function hubAt(): loc { return loc(500, 15, 500); }
-function hubSpawn(): loc { return loc(500.5, 16, 528.5, 0, 180); }
+function hubSpawn(): loc { return loc(500.5, 16, 520.5, 0, 180); }

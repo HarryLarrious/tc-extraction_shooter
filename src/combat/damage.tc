@@ -38,7 +38,6 @@ process fallen(by: str, how: str) {
     line spot: loc = global "at %uuid";
     line name: str = "%default";
     line things: list[str] = [];
-    keepMag();
     repeat (line i to 36) {
         line e = saved "bag %uuid"[i] as str;
         if (e != "") {
@@ -65,7 +64,8 @@ process fallen(by: str, how: str) {
     default.setToSpectatorMode();
     inside("sting_lose", 0.9);
     inside("ear_ring", 0.4);
-    default.sendTitle(mini("<#DE4230><b>LOST"), mini("<#B8B4A4>" + how + " <#8A8A80>- everything you carried is still up there"), 70, 6, 20);
+    default.sendTitle(mini("<#DE4230><b>LOST"), mini("<#B8B4A4>" + how), 70, 6, 20);
+    default.sendMessage(mini("<#8A8A80>What you carried lies where you fell. Go back for it: the compass marks it"));
     wait(90);
     toHub();
 }

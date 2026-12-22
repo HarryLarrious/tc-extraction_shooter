@@ -61,7 +61,6 @@ function play(anim: str) {
 
 /** Take slot s in hand. */
 function equip(s: num) {
-    keepMag();
     if (global "ads %uuid" == 1) {
         aim(0);
     }
@@ -284,7 +283,7 @@ function mayShoot(): num {
     if (global "place %uuid" == "hub" && me.z < 466) {
         return 1;
     }
-    note("<#8A8A80>Not in here. The range is through the north door");
+    note("<#8A8A80>The range is through the north door");
     return 0;
 }
 
@@ -356,8 +355,10 @@ function fire(g: num) {
     line f = facing(eye);
     line side = 0.26 * (1 - ads);
     line muzzle: loc = loc(eye.x + f.x * 1.35 - num.cos(eye.yaw) * side, eye.y + f.y * 1.35 - 0.16, eye.z + f.z * 1.35 - num.sin(eye.yaw) * side);
-    allPlayers.displayParticleEffect(par("Small Flame"), muzzle);
-    if (num.randomd(0, 1) < 0.4) {
+    if (num.randomd(0, 1) < 0.45) {
+        allPlayers.displayParticleEffect(par("Small Flame"), muzzle);
+    }
+    if (num.randomd(0, 1) < 0.25) {
         allPlayers.displayParticleEffect(par("Smoke"), muzzle);
     }
     if (id != "breaker" && id != "longreach") {

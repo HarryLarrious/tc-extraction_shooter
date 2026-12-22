@@ -208,13 +208,13 @@ def gristle():
 # id, name, class, price, damage, rounds a minute, magazine, reload ticks, spread hip, spread aimed, kick up, kick side,
 # range where damage starts to drop, damage left past twice that, pellets, zoom, speed, ammo, automatic, loudness (blocks)
 GUNS = [
-    ("rook", "Rook 9", "Sidearm", 350, 14, 360, 14, 32, 1.4, .35, .9, .35, 28, .55, 1, 1.15, .98, "light", 0, 60, rook),
-    ("wasp", "Wasp W-3", "SMG", 1400, 11, 860, 32, 40, 2.2, .9, .55, .45, 22, .5, 1, 1.15, .97, "light", 1, 62, wasp),
-    ("latch", "Latch", "Marksman rifle", 900, 32, 190, 10, 48, 2.0, .16, 1.9, .5, 60, .75, 1, 1.5, .93, "medium", 0, 92, latch),
-    ("marrow", "Marrow 556", "Assault rifle", 2600, 18, 640, 30, 46, 2.1, .42, .8, .5, 48, .65, 1, 1.35, .93, "medium", 1, 88, marrow),
-    ("breaker", "Breaker", "Shotgun", 1800, 12, 72, 6, 62, 4.6, 3.4, 4.2, 1.1, 12, .25, 9, 1.1, .94, "shell", 0, 84, breaker),
-    ("longreach", "Longreach", "Sniper rifle", 4200, 98, 42, 5, 66, 5.0, .02, 5.2, .8, 140, .85, 1, 3.5, .88, "heavy", 0, 120, longreach),
-    ("gristle", "Gristle", "Machine gun", 3900, 24, 560, 75, 96, 3.6, 1.1, .85, .8, 56, .7, 1, 1.25, .82, "heavy", 1, 104, gristle),
+    ("rook", "Rook 9", "Sidearm", 350, 14, 360, 14, 32, 1.4, .35, .9, .35, 28, .55, 1, 1.15, .98, "ammo_light", 0, 60, rook),
+    ("wasp", "Wasp W-3", "SMG", 1400, 11, 860, 32, 40, 2.2, .9, .55, .45, 22, .5, 1, 1.15, .97, "ammo_light", 1, 62, wasp),
+    ("latch", "Latch", "Marksman rifle", 900, 32, 190, 10, 48, 2.0, .16, 1.9, .5, 60, .75, 1, 1.5, .93, "ammo_medium", 0, 92, latch),
+    ("marrow", "Marrow 556", "Assault rifle", 2600, 18, 640, 30, 46, 2.1, .42, .8, .5, 48, .65, 1, 1.35, .93, "ammo_medium", 1, 88, marrow),
+    ("breaker", "Breaker", "Shotgun", 1800, 12, 72, 6, 62, 4.6, 3.4, 4.2, 1.1, 12, .25, 9, 1.1, .94, "ammo_shell", 0, 84, breaker),
+    ("longreach", "Longreach", "Sniper rifle", 4200, 98, 42, 5, 66, 5.0, .02, 5.2, .8, 140, .85, 1, 3.5, .88, "ammo_heavy", 0, 120, longreach),
+    ("gristle", "Gristle", "Machine gun", 3900, 24, 560, 75, 96, 3.6, 1.1, .85, .8, 56, .7, 1, 1.25, .82, "ammo_heavy", 1, 104, gristle),
 ]
 
 # ---------------------------------------------------------------- frames
@@ -231,11 +231,11 @@ FRAMES = [
 
 def poses(sight, big):
     s = .74
-    hip = ([0, 4, 0], [.5, 2.5, -2.4 if big else -1.6])
+    hip = ([0, 4, 0], [-.4, 3.5, -2.4 if big else -1.6])
     ax, ay, az = -8.96, 8.32 - (sight - 8) * s, -2.2
     k = 1.35 if big else 1
     return {
-        "hip": hip, "kick1": ([4.6 * k, 4.6, -1.6], [.6, 2.9, -.3 * k]), "kick2": ([2.6 * k, 4.2, 1.0], [.4, 2.7, -1.2]), "kick3": ([.8, 4, .3], [.5, 2.55, -1.9]),
+        "hip": hip, "kick1": ([4.6 * k, 4.6, -1.6], [-.3, 3.9, -.3 * k]), "kick2": ([2.6 * k, 4.2, 1.0], [-.5, 3.7, -1.2]), "kick3": ([.8, 4, .3], [-.4, 3.55, -1.9]),
         "half": ([1, 2, -4], [-4.3, (ay + 2.5) / 2 - .4, -2.4]), "ads": ([0, 0, 0], [ax, ay, az]), "adskick1": ([1.5 * k, 0, -.5], [ax, ay + .12, az + 1.7 * k]), "adskick2": ([.6 * k, 0, .3], [ax, ay + .04, az + .7]),
         "sprint": ([-14, 42, 14], [-1.4, .8, -1.2]), "low": ([-38, 22, 10], [1, -5.5, 0]), "rise": ([-14, 9, 4], [.7, .2, -1.4]),
         "tilt1": ([6, 10, 12], [-.4, 3.0, -1.4]), "tilt2": ([11, 14, 22], [-1.2, 3.7, -1.2]), "tilt3": ([9, 16, 25], [-1.4, 3.4, -1.0]), "seat": ([14, 12, 18], [-1.0, 4.3, -1.3]),
@@ -287,7 +287,7 @@ def build(row):
         entries.append({"threshold": n, "model": {"type": "minecraft:composite", "models": parts}})
     whole = [e for e in elements(m, {"body", "bolt", "mag"})]
     small = gid == "rook"
-    show = {"thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, 2.4, 1.5], "scale": [.62] * 3}, "thirdperson_lefthand": {"scale": [0, 0, 0]},
+    show = {"thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, 2.4, 1.5], "scale": [.62] * 3}, "thirdperson_lefthand": {"scale": [0, 0, 0]}, "firstperson_lefthand": {"scale": [0, 0, 0]},
             "gui": {"rotation": [18, 118, 0], "translation": [0 if small else -.4, 1.2 if small else .2, 0], "scale": [.86 if small else .5] * 3},
             "ground": {"rotation": [0, 0, 88], "translation": [0, 1, 0], "scale": [.6] * 3}, "fixed": {"rotation": [0, 90, 0], "translation": [0, 0, 0], "scale": [.8] * 3}, "head": {"scale": [0, 0, 0]}}
     save_model(m, f"item/{gid}", whole, show)

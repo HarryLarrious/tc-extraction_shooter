@@ -93,7 +93,6 @@ function liftTick() {
 
 /** Out alive, with everything carried. */
 process extracted(lift: str) {
-    keepMag();
     line worth = bagWorth();
     line kills = global "kills %uuid";
     line name: str = "%default";
@@ -103,7 +102,7 @@ process extracted(lift: str) {
     task(default.uuid, "haul", worth);
     announce("<#78E28C>" + name + " got out by " + lift);
     default.givePotionEffect(pot("Blindness", 0, 90), showIcon="False", particles="None");
-    default.sendTitle(mini("<#78E28C><b>OUT ALIVE"), mini("<#B8B4A4>" + lift + "   <#F0A840>%var(worth) marks <#B8B4A4>carried   <#E8E2D0>%var(kills) <#B8B4A4>machines"), 90, 8, 24);
+    default.sendTitle(mini("<#78E28C><b>OUT ALIVE"), mini("<#F0A840>%var(worth) marks <#B8B4A4>carried out"), 90, 8, 24);
     inside("sting_win", 0.9);
     wait(70);
     toHub();
@@ -169,7 +168,7 @@ process deploy() {
     dressSky();
     inside("lift_door", 0.8);
     default.removePotionEffect(pot("Blindness"));
-    default.sendTitle(mini("<#E8E2D0><b>" + nearSite()), mini("<#8A8A80>Find a lift before the clock runs out"), 60, 10, 20);
+    default.sendTitle(mini("<#E8E2D0><b>" + nearSite()), mini("<#8A8A80>Find a lift before time runs out"), 60, 10, 20);
     equip(1);
 }
 
@@ -228,10 +227,10 @@ function giveLoaner() {
 
 function skyText(): str {
     line s: str = global "sky";
-    if (s == "day") { return "Clear. They can see you as well as you can see them"; }
-    if (s == "dusk") { return "Last light. Long shadows, long sight lines"; }
-    if (s == "night") { return "Night. Machines see badly. So do you"; }
-    return "Storm. Nobody hears anything over this";
+    if (s == "day") { return "Clear skies, long sight lines"; }
+    if (s == "dusk") { return "Last light, long shadows"; }
+    if (s == "night") { return "Night. They see badly. So do you"; }
+    return "Storm. Nobody sees far in this";
 }
 
 /** Give the player the light of where they are. */
@@ -271,6 +270,11 @@ function dressSky() {
         near = 6;
         far = 120;
         default.setWeather(weather="Downfall");
+    }
+    if (hub == 1) {
+        default.setColEnvOption("#4A4238", option="Ambient light color");
+    } else {
+        default.setColEnvOption(option="Ambient light color");
     }
     default.setTime(hour);
     default.setColEnvOption(fog, option="Fog color");
@@ -419,7 +423,7 @@ process supplyDrop(x: num, y: num, z: num) {
     line ent: str = lastEntity.uuid;
     lastEntity.setDisplayScale(1.7, 1.7, 1.7);
     lastEntity.setDisplayTeleportDuration(2);
-    lastEntity.setDisplayViewRange(8);
+    lastEntity.setDisplayViewRange(800);
     hear("rocket", loc(x, y + 80, z), 420, 1, 2);
     line h = 110;
     while (h > 0.9) {
@@ -450,9 +454,17 @@ process worldLoop() {
     line beat = 0;
     while (global "worldRun" == run && game.playerCount > 0) {
         beat += 1;
+        global "worldBeat" = beat;
+        global "worldAlive" = now();
         liftTick();
         if (beat % 2 == 0 && global "worldState" == "ready") {
             peopleTick();
+        }
+        if (beat % 5 == 0) {
+            line o = hubAt();
+            if (game.chunkIsLoaded(o) && !game.hasEntitiesWithUUID(global "signs"[1] as str)) {
+                hubSigns();
+            }
         }
         if (beat % 15 == 0) {
             tidyPiles();

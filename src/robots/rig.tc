@@ -76,14 +76,18 @@ function restFoot(k: num, i: num, p: vec, yaw: num): vec {
 function part_(model: str, at: loc, big: num): str {
     game.spawnItemDisplay(at, item("paper").setModel("ll:" + model));
     lastEntity.setDisplayTeleportDuration(2);
-    lastEntity.setDisplayViewRange(4);
+    lastEntity.setDisplayViewRange(400);
     lastEntity.setDisplayCullingSize(big, big);
     lastEntity.setDisplayShadow(0, 0);
     return lastEntity.uuid;
 }
 
-/** Make a machine of kind k at a spot. Returns its number. */
+/** Make a machine of kind k at a spot. Returns its number, 0 if nobody has that
+    part of the plot loaded (entities put there are lost). */
 function makeBot(k: num, x: num, y: num, z: num, yaw: num): num {
+    if (!game.chunkIsLoaded(loc(x, y, z))) {
+        return 0;
+    }
     global "botNext" += 1;
     line n = global "botNext";
     line high = botStat(k, 7);
@@ -135,6 +139,12 @@ function makeBot(k: num, x: num, y: num, z: num, yaw: num): num {
             }
             feet.append(f);
             steps.append(-1);
+        }
+    }
+    for (line e of ents) {
+        if (!game.hasEntitiesWithUUID(e as str)) {
+            removeEnts(ents);
+            return 0;
         }
     }
     global "botEnts %var(n)" = ents;
@@ -316,8 +326,12 @@ function landFoot(n: num, k: num, at: vec) {
     }
 }
 
-/** Draw a machine where it is now. */
+/** Draw a machine where it is now. One whose chunk went away is dropped. */
 function drawBot(n: num) {
+    if (!game.hasEntitiesWithUUID(global "botEnts %var(n)"[1] as str)) {
+        dropBot(n);
+        return;
+    }
     line k = global "botKind %var(n)";
     line p: vec = global "botAt %var(n)";
     line ents = global "botEnts %var(n)";

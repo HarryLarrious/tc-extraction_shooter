@@ -312,4 +312,4 @@ def write(path, data):
 
 def save_model(m, name, els, display=None):
     t = f"ll:{m.folder}/{m.name}"
-    write(LL / f"models/{name}.json", {"textures": {"0": t, "particle": t}, "elements": els, **({"display": display} if display else {})})
+    write(LL / f"models/{name}.json", {"gui_light": "front", "textures": {"0": t, "particle": t}, "elements": els, **({"display": display} if display else {})})

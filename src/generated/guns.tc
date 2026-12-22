@@ -22,7 +22,7 @@ function gunCosts(): list[num] {
 
 /** What they fire. */
 function gunAmmo(): list[str] {
-    return ["light", "light", "medium", "medium", "shell", "heavy", "heavy"];
+    return ["ammo_light", "ammo_light", "ammo_medium", "ammo_medium", "ammo_shell", "ammo_heavy", "ammo_heavy"];
 }
 
 /** One gun: 1 damage, 2 ticks a shot, 3 magazine, 4 reload ticks, 5 spread from the hip, 6 aimed, 7 kick up,

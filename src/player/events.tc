@@ -4,12 +4,17 @@ playerevent join {
     line me: str = default.uuid;
     global "ready %uuid" = 0;
     global "place %uuid" = "moving";
-    if (game.playerCount <= 1) {
+    // nobody was here, or the loops died with a code update: start the plot
+    if (game.playerCount <= 1 || num.abs(now() - global "worldAlive") > 60 || num.abs(now() - global "botAlive") > 60) {
+        global "worldAlive" = now();
+        global "botAlive" = now();
         openPlot();
     }
     // a new raider gets something to start with
     if (!var.isType(saved "bag %uuid", type="List")) {
-        saved "bag %uuid" = ["rook:1:14", "", "bandage:3"];
+        saved "bag %uuid" = padded([], 36);
+        saved "bag %uuid"[1] = "rook:1:14";
+        saved "bag %uuid"[3] = "bandage:3";
         saved "stash %uuid" = ["latch:1:10", "ammo_medium:60", "ammo_light:60", "shield_cell:2", "frag:1"];
         saved "coins %uuid" = 1500;
         saved "xp %uuid" = 0;
@@ -26,6 +31,8 @@ playerevent join {
     global "hp %uuid" = 100;
     global "sh %uuid" = shieldMax();
     global "slot %uuid" = 1;
+    global "mag %uuid" = 0;
+    global "spare %uuid" = 0;
     global "ads %uuid" = 0;
     global "reload %uuid" = 0;
     global "use %uuid" = 0;
@@ -101,14 +108,24 @@ process wakeWorld() {
     global "worldState" = "ready";
 }
 
-/** Three machines on the range, switched off. */
+/** Three machines on the range, switched off. They come with the first visitor. */
 process rangeBots() {
-    wait(20);
     line o = hubAt();
-    for (line s of [[-3, -48, 1], [3, -56, 2], [0, -66, 4]]) {
-        line q: list[num] = s as list[num];
-        line n = makeBot(q[3], o.x + 0.5 + q[1], o.y + 1, o.z + q[2], 0);
-        global "still %var(n)" = 1;
+    line there: list[num] = [0, 0, 0];
+    line run = global "botRun";
+    while (game.playerCount > 0) {
+        repeat (line i to 3) {
+            line n = there[i] as num;
+            if (global "bots".find(n) == 0) {
+                line q: list[num] = ([[-3, -48, 1], [3, -56, 2], [0, -66, 4]])[i] as list[num];
+                n = makeBot(q[3], o.x + 0.5 + q[1], o.y + 1, o.z + q[2], 0);
+                if (n > 0) {
+                    global "still %var(n)" = 1;
+                }
+                there[i] = n;
+            }
+        }
+        wait(60);
     }
 }
 
@@ -213,6 +230,7 @@ process playerLoop() {
 }
 
 lscancel playerevent rightClick {
+    event.cancel();
     if (global "ready %uuid" != 1 || global "menu %uuid" != "") {
         return;
     }
@@ -252,9 +270,13 @@ lscancel playerevent rightClick {
         }
     }
     if (heldGun() > 0) {
-        if (gunStat(heldGun(), 14) == 1 || now() > global "trigger %uuid" + 5 || global "pulled %uuid" == 0) {
+        // a tap is one round; clicks that keep coming mean the button is held
+        if (now() - global "pulled %uuid" < 7) {
             global "trigger %uuid" = now() + 5;
+        } else {
+            global "trigger %uuid" = num.max(now(), global "nextShot %uuid");
         }
+        global "pulled %uuid" = now();
         return;
     }
     if (place != "raid") {
@@ -292,6 +314,7 @@ function mayShoot_(): num {
 }
 
 lscancel playerevent leftClick {
+    event.cancel();
     if (global "menu %uuid" == "" && global "reload %uuid" == 0 && heldGun() > 0) {
         aim(1 - global "ads %uuid");
     }
@@ -302,15 +325,16 @@ playerevent changeSlot {
 }
 
 lscancel playerevent swapHands {
+    event.cancel();
     startReload();
 }
 
 /** Q puts what is in hand on the ground. */
 lscancel playerevent dropItem {
+    event.cancel();
     if (global "place %uuid" != "raid" || global "menu %uuid" != "") {
         return;
     }
-    keepMag();
     line s = global "slot %uuid";
     line e = saved "bag %uuid"[s] as str;
     if (e == "") {

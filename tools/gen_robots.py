@@ -101,8 +101,8 @@ def tibia(heavy=False):
     m = Model(4 if not heavy else 3)
     h = 1.45 if heavy else .8
     # the spike over the knee, then a shin that thins to a point
-    chain(m, "armour", 11, 8 + h * .5, [(172, 6.5 if heavy else 8, h * .6, h * .32)])
-    y, z = chain(m, "armour", 5.4 if heavy else 4, 8 + h * .85, [(168, 1.9, h * .32, h * .22)])
+    y, z = chain(m, "armour", 11, 8 + h * .5, [(174, 6.2 if heavy else 7.4, h * .6, h * .32)])
+    y, z = chain(m, "armour", y + .4, z, [(170, 2.2, h * .32, h * .22)])
     chain(m, "bright", y + .3, z, [(168, 1.7, h * .13, h * .13)])
     m.mid("carbon", h * .7, 7.6, 15, 8 - h * .55, 8 + h * .5).mid("armour", h * .92, 9, 15.6, 8 + h * .3, 8 + h * .8).mid("carbon", h * .5, 14.6, 20, 8 - h * .4, 8 + h * .35)
     m.pair("armour", h * .55, h * .85, 9.6, 17.4, 8 - h * .7, 8 + h * .35).mid("ember", h * .2, 15.4, 18.6, 8 + h * .34, 8 + h * .46)
@@ -304,7 +304,7 @@ def assemble(kind):
 
 def main():
     for name, m in PARTS.items():
-        bake(name, m, "robot")
+        bake(name, m, "item/robot")
         save_model(m, f"robot/{name}", elements(m))
         write(LL / f"items/{name}.json", {"model": {"type": "minecraft:model", "model": f"ll:robot/{name}"}})
     fmt = lambda v: f"{v:.3f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)

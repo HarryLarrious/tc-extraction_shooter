@@ -1,7 +1,7 @@
 // The resource pack. tools/build_pack.py --publish writes the address.
 
 function packUrl(): str {
-    return "https://raw.githubusercontent.com/HarryLarrious/tc-extraction_shooter/pack-dist/lastlift-7953dc84c483.zip";
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-extraction_shooter/pack-dist/lastlift-3e391c4b0aa8.zip";
 }
 
 function sendPack() {
@@ -16,9 +16,14 @@ playerevent resourcePackLoad {
     }
     lookThrough();
     drawBag();
-    equip(1);
+    equip(global "slot %uuid");
     global "bedAt %uuid" = 0;
     default.sendTitle(mini("<#F0A840><b>LAST LIFT"), mini("<#B8B4A4>The Cistern, forty metres down"), 70, 12, 24);
+    if (saved "raids %uuid" < 3) {
+        default.sendMessage(mini("<#F0A840><b>How to</b> <#B8B4A4>Hold <#E8E2D0>right click<#B8B4A4> to fire or use, <#E8E2D0>left click<#B8B4A4> to aim, <#E8E2D0>F<#B8B4A4> to reload, <#E8E2D0>Q<#B8B4A4> to drop"));
+        default.sendMessage(mini("<#B8B4A4>Click a counter for the stores, your locker, the bench, contracts. The <#78E28C>lift<#B8B4A4> goes up"));
+        default.sendMessage(mini("<#B8B4A4>Up there: search, survive, right click a lift's console to call it, and be in the cage when it leaves"));
+    }
 }
 
 playerevent resourcePackDecline {

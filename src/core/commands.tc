@@ -1,8 +1,11 @@
 // For everybody: @pack, @hub. For builders of the plot:
 //   @hubbuild        put the Cistern up (once)
-//   @gen [seed]      make a new surface; @halt stops it
+//   @gen [seed] [clean]   make a new surface (clean: sweep the sky over it too); @halt stops it
+//   @strike          break the nearest machine
 //   @sites           place the landmarks of this seed again
 //   @tiles i j i2 j2 clear and rebuild some tiles of 16 blocks
+//   @adopt SEED    the surface that stands is this seed's: work out its plan again
+//   @menu KIND, @clickm SLOT, @clickb SLOT    open a window, press in it, press in the bag
 //   @state           how it is going, and what the server feels of it
 //   @tp x y z [yaw pitch], @go NAME, @raid, @sky KIND, @bot KIND, @give ID [n], @coins N, @clear
 
@@ -28,6 +31,12 @@ playerevent command {
         if (a != "") {
             s = num.parse(a);
         }
+        if (w.len() >= 3) {
+            // clean: clear the sky over every tile, whatever stood there
+            repeat (line i to 3969) {
+                saved "tileTop"[tileKey((i - 1) % 63, num.floor((i - 1) / 63))] = 190;
+            }
+        }
         start buildWorld(s);
     } else if (cmd == "halt") {
         global "worldId" += 1;
@@ -36,6 +45,9 @@ playerevent command {
         start againSites();
     } else if (cmd == "tiles" && w.len() >= 5) {
         start someTiles(num.parse(a), num.parse(w[3] as str), num.parse(w[4] as str), num.parse(w[5] as str));
+    } else if (cmd == "adopt" && a != "") {
+        saved "worldSeed" = num.parse(a);
+        start wakeWorld();
     } else if (cmd == "hubbuild") {
         start buildHub();
     } else if (cmd == "state") {
@@ -46,6 +58,76 @@ playerevent command {
         line n = global "bots".len();
         line cpu = num.round(game.cpuUsage * 10) / 10;
         default.sendMessage("STATE world %var(b) %var(c)% tick %var(ms)ms rate %var(rate) bots %var(n) cpu %var(cpu)");
+    } else if (cmd == "where") {
+        for (line s of global "sites") {
+            line t: list = s as list;
+            default.sendMessage("SITE %var(t)");
+        }
+    } else if (cmd == "warp" && w.len() >= 4) {
+        // on foot, without leaving the raid
+        line y = 0;
+        line p = 0;
+        if (w.len() >= 6) {
+            y = num.parse(w[5] as str);
+            p = num.parse(w[6] as str);
+        }
+        default.teleport(loc(num.parse(a), num.parse(w[3] as str), num.parse(w[4] as str), p, y));
+    } else if (cmd == "strike") {
+        line best = 90;
+        line who = 0;
+        for (line b of global "bots") {
+            line n = b as num;
+            line p: vec = global "botAt %var(n)";
+            line d = dist3(default.location, loc(p.x, p.y, p.z));
+            if (d < best && global "botDead %var(n)" == 0) {
+                best = d;
+                who = n;
+            }
+        }
+        if (who > 0) {
+            line p: vec = global "botAt %var(who)" as vec;
+            hitBot(who, 9999, 0, loc(p.x, p.y, p.z), default.uuid);
+        }
+        default.sendMessage("STRIKE %var(who) at %var(best)");
+    } else if (cmd == "menu") {
+        openMenu(a, a);
+    } else if (cmd == "clickm") {
+        menuClick(num.parse(a));
+    } else if (cmd == "clickb") {
+        bagClick(num.parse(a));
+    } else if (cmd == "box") {
+        line eye: loc = default.eyeLocation;
+        line hit: loc = game.raycast(eye, 4.2, blockCollision="Solid blocks");
+        line b: loc = ahead(eye, dist3(eye, hit) + 0.06);
+        line n = global "boxes".len();
+        line ks = global "boxes".getKeys();
+        line k1 = ks[1];
+        line k2 = ks[n];
+        line r = reachFor();
+        line lt = buildLoot("lift", 0);
+        default.sendMessage("DBG boxes %var(n) first [%var(k1)] last [%var(k2)] looking %var(b) reach [%var(r)] lift0 [%var(lt)]");
+    } else if (cmd == "dbg") {
+        line b1 = global "botRun";
+        line b2 = global "botBeat";
+        line b3 = global "worldRun";
+        line b4 = global "worldBeat";
+        line pc = game.playerCount;
+        default.sendMessage("DBG botRun %var(b1) beat %var(b2) worldRun %var(b3) beat %var(b4) players %var(pc)");
+        line bg = saved "bag %uuid";
+        line c1 = countOf("ammo_light");
+        line sl = global "slot %uuid";
+        line hg = heldGun();
+        line pl: str = global "place %uuid";
+        default.sendMessage("DBG count %var(c1) slot %var(sl) gun %var(hg) place %var(pl) bag %var(bg)");
+        for (line b of global "bots") {
+            line n = b as num;
+            line k = global "botKind %var(n)";
+            line at = global "botAt %var(n)";
+            line en = global "botEnts %var(n)";
+            line dl = en.len();
+            line md = global "mood %var(n)";
+            default.sendMessage("DBG bot %var(n) kind %var(k) at %var(at) ents %var(dl) mood %var(md)");
+        }
     } else if (cmd == "tp") {
         line y = 0;
         line p = 0;
@@ -120,6 +202,10 @@ process buildHub() {
 }
 
 process someTiles(i1: num, j1: num, i2: num, j2: num) {
+    if (global "sites".len() == 0) {
+        default.sendMessage("No plan: @adopt SEED first");
+        return;
+    }
     global "genRate" = 2500;
     line me = global "worldId";
     for (line j of range(j1, j2)) {
@@ -131,3 +217,4 @@ process someTiles(i1: num, j1: num, i2: num, j2: num) {
     }
     allPlayers.sendMessage(mini("<#78E28C>Tiles done"));
 }
+
