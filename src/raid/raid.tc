@@ -114,9 +114,6 @@ process deploy() {
         note("<#DE4230>The surface is still shifting");
         return;
     }
-    if (heldAny() == 0) {
-        giveLoaner();
-    }
     global "place %uuid" = "moving";
     default.closeInventory();
     line up: loc = loc(500.5, 16, 500.5, 0, 180);
@@ -198,6 +195,7 @@ function toHub() {
     wait(6);
     global "at %uuid" = default.location;
     global "place %uuid" = "hub";
+    giveKit();
     global "hp %uuid" = 100;
     global "sh %uuid" = shieldMax();
     global "use %uuid" = 0;
@@ -207,20 +205,26 @@ function toHub() {
     equip(global "slot %uuid");
 }
 
-/** Any gun at all? */
-function heldAny(): num {
-    if ((saved "bag %uuid"[1] as str) == "" && (saved "bag %uuid"[2] as str) == "") {
-        return 0;
+/** Everybody down here is dressed for a raid: whatever of the standard kit is
+    missing is handed out. Standard issue sells for nothing. */
+function giveKit() {
+    if (gunNo(part(saved "bag %uuid"[1] as str, ":", 1)) == 0 && gunNo(part(saved "bag %uuid"[2] as str, ":", 1)) == 0) {
+        saved "bag %uuid"[1] = "wasp:1:32:issue";
+        saved "bag %uuid"[2] = "rook:1:14:issue";
     }
-    return 1;
-}
-
-/** Nobody goes up empty-handed. */
-function giveLoaner() {
-    take("latch:1:10");
-    take("ammo_medium:30");
-    take("bandage:2");
-    default.sendMessage(mini("<#F0A840>The quartermaster hands you a loaner: <#E8E2D0>a Latch, thirty rounds, two bandages"));
+    line n = countOf("ammo_light");
+    line g1 = part(saved "bag %uuid"[1] as str, ":", 4);
+    if (g1 == "issue" && n < 90) {
+        take("ammo_light:" + (90 - n));
+    }
+    n = countOf("bandage");
+    if (n < 3) {
+        take("bandage:" + (3 - n));
+    }
+    if (countOf("shield_cell") == 0) {
+        take("shield_cell:1");
+    }
+    saved "plate %uuid" = num.max(1, saved "plate %uuid");
 }
 
 // ---- the sky
@@ -320,12 +324,12 @@ function raidBots(at: vec, d: num): num {
     return c;
 }
 
-/** Which machine turns up: worse ones the further a raid has gone. */
-function pickKind(hard: num): num {
+/** Which machine turns up in open country (0) or at a big site (1). */
+function pickKind(big: num): num {
     line r = num.randomd(0, 1);
-    if (r < 0.07 + 0.12 * hard) { return 4; }
-    if (r < 0.34 + 0.14 * hard) { return 3; }
-    if (r < 0.48 + 0.14 * hard) { return 2; }
+    if (r < 0.01 + 0.09 * big) { return 4; }
+    if (r < 0.22 + 0.14 * big) { return 3; }
+    if (r < 0.32 + 0.16 * big) { return 2; }
     return 1;
 }
 
@@ -347,13 +351,11 @@ function spawnNear(x: num, z: num, lo: num, hi: num, k: num): num {
     return 0;
 }
 
-/** A Howler was heard: two more come. */
+/** A Howler was heard: one more comes. */
 function callHelp(at: vec) {
-    repeat (line i to 2) {
-        line n = spawnNear(at.x, at.z, 44, 70, i * 2 - 1);
-        if (n > 0) {
-            lookInto(n, at);
-        }
+    line n = spawnNear(at.x, at.z, 48, 70, 1);
+    if (n > 0) {
+        lookInto(n, at);
     }
 }
 
@@ -373,15 +375,21 @@ function peopleTick() {
     for (line r of raiders()) {
         line id: str = r as str;
         line h: loc = global "at %var(id)";
-        if (global "bots".len() < 34) {
+        // a quiet start, then at most one new machine every eight seconds
+        line in_ = raidLength() - (global "raidEnds %var(id)" - now());
+        if (global "bots".len() < 30 && in_ > 500 && now() > global "nextBot %var(id)") {
             line at = vec(h.x, h.y, h.z);
-            line want = 6;
+            line want = 3;
+            line big = 0;
             for (line s of global "sites") {
                 line t: list = s as list;
                 line kind: str = t[1] as str;
-                if (num.abs((t[2] as num) - h.x) < 80 && num.abs((t[4] as num) - h.z) < 80 && kind != "lift" && kind != "hamlet") {
-                    want = 10;
-                    // big sites have a Warden about, and one of them the Bastion
+                if (num.abs((t[2] as num) - h.x) < 70 && num.abs((t[4] as num) - h.z) < 70 && kind != "lift") {
+                    want = 4;
+                    if (kind != "hamlet") {
+                        want = 6;
+                        big = 1;
+                    }
                     if (kind == "colossus" && now() > global "bossAt") {
                         global "bossAt" = now() + 24000;
                         makeSiteBot(5, t);
@@ -389,10 +397,30 @@ function peopleTick() {
                 }
             }
             if (raidBots(at, 110) < want) {
-                spawnNear(h.x, h.z, 52, 100, pickKind(num.clamp((want - 6) / 4, 0, 1)));
+                line k = pickKind(big);
+                if (k == 4 && kindNear(at, 120, 4) > 0) {
+                    k = 1;                   // one Warden at a time
+                }
+                spawnNear(h.x, h.z, 62, 105, k);
+                global "nextBot %var(id)" = now() + 160;
             }
         }
     }
+}
+declare global "nextBot %var(id)": num;
+declare global "raidEnds %var(id)": num;
+
+/** Living machines of one kind within d blocks. */
+function kindNear(at: vec, d: num, k: num): num {
+    line c = 0;
+    for (line b of global "bots") {
+        line n = b as num;
+        line p: vec = global "botAt %var(n)";
+        if (global "botKind %var(n)" == k && num.abs(p.x - at.x) < d && num.abs(p.z - at.z) < d && global "botDead %var(n)" == 0) {
+            c += 1;
+        }
+    }
+    return c;
 }
 declare global "bossAt": num;
 
@@ -462,7 +490,8 @@ process worldLoop() {
         }
         if (beat % 5 == 0) {
             line o = hubAt();
-            if (game.chunkIsLoaded(o) && !game.hasEntitiesWithUUID(global "signs"[1] as str)) {
+            if (game.chunkIsLoaded(o) && (!game.hasEntitiesWithUUID(global "signs"[1] as str) || (global "signsAt" > 0 && now() > global "signsAt"))) {
+                global "signsAt" = 0;
                 hubSigns();
             }
         }

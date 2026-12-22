@@ -157,50 +157,16 @@ function airTick() {
     }
 }
 
-/** What a foot comes down on. */
-function stepSound(m: str): str {
-    if (m.contains("grass") || m.contains("moss") || m.contains("podzol") || m.contains("leaves") || m.contains("dirt")) {
-        return "step_grass";
-    }
-    if (m.contains("copper") || m.contains("iron") || m.contains("grate")) {
-        return "step_metal";
-    }
-    if (m.contains("snow") || m.contains("ice")) {
-        return "step_snow";
-    }
-    if (m.contains("gravel") || m.contains("powder")) {
-        return "step_gravel";
-    }
-    if (m.contains("sand") && !m.contains("stone")) {
-        return "step_sand";
-    }
-    return "step_stone";
-}
-
 declare global "stride %uuid": num;
 
-/** Footsteps others can hear, further the faster you go. */
+/** Running feet give you away. (The steps you hear are the client's own.) */
 function strideTick(moved: num) {
-    if (!default.isGrounded() || moved < 0.04) {
+    if (global "place %uuid" != "raid" || moved < 0.24) {
         return;
     }
     global "stride %uuid" += moved;
-    if (global "stride %uuid" > 1.9) {
+    if (global "stride %uuid" > 6) {
         global "stride %uuid" = 0;
-        line me: loc = global "at %uuid";
-        line m: str = game.getBlockMaterial(loc(me.x, me.y - 0.3, me.z)) as str;
-        line reach = 15;
-        line v = 0.42;
-        if (global "low %uuid" == 1) {
-            reach = 4;
-            v = 0.14;
-        } else if (moved > 0.24) {
-            reach = 26;
-            v = 0.6;
-        }
-        hear(stepSound(m), me, reach, v, 0);
-        if (global "place %uuid" == "raid" && moved > 0.24) {
-            botNoise(me, 20);
-        }
+        botNoise(global "at %uuid", 16);
     }
 }

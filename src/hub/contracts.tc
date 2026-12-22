@@ -104,52 +104,91 @@ function boardClick(i: num) {
     inside("ui_open", 0.7);
 }
 
-/** Which counter of the hub the player is at, "" none. */
+/** The counter the player is at: the nearest one whose footprint is within three
+    blocks of their feet. Where they look and what they click doesn't matter. */
 function counterAt(): str {
     line me: loc = global "at %uuid";
     line o = hubAt();
-    line x = me.x - o.x - 0.5;
-    line z = me.z - o.z - 0.5;
-    if (num.abs(x) < 7.5 && num.abs(z) < 7.5) { return "lift"; }
-    if (x > 17 && num.abs(z) < 8) { return "shop"; }
-    if (x < -17 && num.abs(z) < 8) { return "board"; }
-    if (z > 14 && x < -11) { return "stash"; }
-    if (z > 14 && x > 11) { return "bench"; }
-    if (z > 20 && x > -12 && x < -4) { return "board"; }
+    line best = 3;
+    line name: str = "";
+    if (me.y > o.y + 6) {
+        return "";
+    }
+    for (line q of hubCounters()) {
+        line c = (q as str).split(",");
+        line x = num.max(0, num.abs(me.x - o.x - 0.5 - num.parse(c[3] as str)) - num.parse(c[5] as str));
+        line z = num.max(0, num.abs(me.z - o.z - 0.5 - num.parse(c[4] as str)) - num.parse(c[6] as str));
+        line d = num.root(x * x + z * z);
+        if (d < best) {
+            best = d;
+            name = c[1] as str;
+        }
+    }
+    return name;
+}
+
+function counterTitle(id: str): str {
+    for (line q of hubCounters()) {
+        if (part(q as str, ",", 1) == id) {
+            return part(q as str, ",", 2);
+        }
+    }
     return "";
 }
 
-/** Right click in the hub: whatever counter you stand at. */
+declare global "near %uuid": str;
+
+/** Say what a click would open, when that changes. */
+function hubPrompt() {
+    line c = counterAt();
+    if (c != global "near %uuid") {
+        global "near %uuid" = c;
+        if (c != "" && global "menu %uuid" == "") {
+            default.sendTitle(mini(""), mini("<#E8E2D0>" + counterTitle(c) + "  <#8A8A80>[click]"), 40, 3, 8);
+        }
+    }
+}
+
+/** A click in the hub opens the counter you stand at. */
 function hubClick() {
     line c = counterAt();
-    if (c == "") {
-        return;
+    if (c != "") {
+        inside("ui_open", 0.6);
+        openMenu(c, counterTitle(c));
     }
-    line title: str = "The Lift";
-    if (c == "shop") { title = "Tamsin's Stores"; }
-    if (c == "board") { title = "Contracts"; }
-    if (c == "stash") { title = "Your Locker"; }
-    if (c == "bench") { title = "Workbench"; }
-    inside("ui_open", 0.6);
-    openMenu(c, title);
 }
 
 declare global "signs": list[str];
+declare global "signsAt": num;         // when to make them again: some clients miss the first ones
 
-/** The floating names over the counters. */
+/** The floating names over the counters, and the people behind them. */
 function hubSigns() {
     if (var.isType(global "signs", type="List")) {
         removeEnts(global "signs" as list[str]);
     }
     line o = hubAt();
     line out: list[str] = [];
-    for (line s of ["0,5.4,6|<#78E28C><b>THE LIFT|Right click to go up", "21,7.6,0|<#F0A840><b>STORES|Buy and sell", "-21,7.6,0|<#60D6DE><b>CONTRACTS|Work that pays", "-17,6.6,20|<#E8E2D0><b>LOCKERS|What you keep", "17,6.6,20|<#E8E2D0><b>WORKBENCH|Make and tune", "0,6.4,-28|<#DE4230><b>THE RANGE|Shoot things that can't shoot back"]) {
-        line w = part(s as str, "|", 1);
-        game.spawnTextDisplay(loc(o.x + 0.5 + partNum(w, ",", 1), o.y + partNum(w, ",", 2), o.z + 0.5 + partNum(w, ",", 3)), mini(part(s as str, "|", 2) + "</b>\n<#B8B4A4>" + part(s as str, "|", 3)));
+    line all: list[str] = hubCounters();
+    all.append("range,The Range,0,-26,0,0,0,7.4,-28.4,Try a gun");
+    for (line q of all) {
+        line c = (q as str).split(",");
+        game.spawnTextDisplay(loc(o.x + 0.5 + num.parse(c[7] as str), o.y + num.parse(c[8] as str), o.z + 0.5 + num.parse(c[9] as str)), mini("<#FFC868><b>" + (c[2] as str) + "</b>\n<#F4F0E0>" + (c[10] as str)));
         lastEntity.setDisplayBillboard(type="Vertical");
         lastEntity.setTextDisplayBackground("#000000", 0);
         lastEntity.setDisplayBrightness(15, 15);
-        lastEntity.setDisplayScale(1.5, 1.5, 1.5);
+        lastEntity.setDisplayScale(2, 2, 2);
+        lastEntity.setTextDisplayTextShadow(textShadow="Enable");
+        out.append(lastEntity.uuid);
+    }
+    // the people of the place: x, z from the middle, the way they face, whose skin
+    // (Mojang's stock accounts), what they hold
+    for (line q of ["26,0,90,MHF_Alex,", "-28,1,-90,MHF_Steve,", "24,25,170,MHF_Steve,", "-3,26,-160,MHF_Alex,marrow", "4,-23,20,MHF_Steve,breaker"]) {
+        line c = (q as str).split(",");
+        game.spawnMannequin(c[4] as str, loc(o.x + 0.5 + num.parse(c[1] as str), o.y + 1.1, o.z + 0.5 + num.parse(c[2] as str), 0, num.parse(c[3] as str)), movable="False", mainHand="Right Hand");
+        lastEntity.setInvulnerable(invulnerable="Enable");
+        if (c.len() > 4 && (c[5] as str) != "") {
+            lastEntity.setEquipmentItem(item("crossbow").setCrossbowProjectiles(item("arrow")).setModel("ll:" + (c[5] as str)).setModelDataNumbers(0), slot="Main hand");
+        }
         out.append(lastEntity.uuid);
     }
     global "signs" = out;

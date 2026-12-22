@@ -1,7 +1,7 @@
 // The resource pack. tools/build_pack.py --publish writes the address.
 
 function packUrl(): str {
-    return "https://raw.githubusercontent.com/HarryLarrious/tc-extraction_shooter/pack-dist/lastlift-3e391c4b0aa8.zip";
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-extraction_shooter/pack-dist/lastlift-e5e26a59d084.zip";
 }
 
 function sendPack() {

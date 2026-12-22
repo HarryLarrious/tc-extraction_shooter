@@ -24,11 +24,15 @@ def make(name):
     src = f"SEED = {sum(map(ord, name))}\n" + (ROOT / "builds/_kit.py").read_text() + "\n" + (ROOT / f"builds/{name}.py").read_text()
     c, said = runner.run(src, Canvas(), server.DB)
     lo, hi = c.bounds
-    views = ["se", "nw"] if name != "hub" else [{"eye": [0, 6, 27], "look": [0, 7, 0], "fov": 85}, {"eye": [20, 9, 16], "look": [-10, 4, -6], "fov": 85}]
+    views = ["se", "nw"] if name != "hub" else [{"eye": [0, 3, 25], "look": [0, 4, 0], "fov": 85}, {"eye": [14, 9, 14], "look": [-14, 2, -14], "fov": 85}]
     pic = render.picture(c, views, 620, title=name)
     p = ROOT / f"build/builds/{name}.png"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(pic if isinstance(pic, bytes) else pic.getvalue())
+    if name == "hub":                    # each bay by itself, from where a player stands
+        for bay, eye, look in (("stores", (15, 2.6, 3), (28, 2.5, 0)), ("contracts", (-15, 2.6, 3), (-28, 3, 0)), ("workshop", (22, 2.6, 16), (27, 2, 29)), ("lockers", (-22, 2.6, 16), (-27, 2.5, 29)), ("canteen", (22, 2.6, -16), (27, 2, -29)), ("garden", (-21, 2.6, -16), (-27, 2.5, -29)), ("arrivals", (3, 2.6, 17), (0, 3.5, 31)), ("range", (3, 2.6, -16), (0, 3, -31)), ("lift", (8, 2.6, 13), (0, 4, 0))):
+            q = render.picture(c, [{"eye": list(eye), "look": list(look), "fov": 80}], 620, title=bay)
+            (ROOT / f"build/builds/hub_{bay}.png").write_bytes(q if isinstance(q, bytes) else q.getvalue())
     turns = []
     for q in range(1 if name == "hub" else 4):
         r = c.rotated(q * 90) if q else c
@@ -88,6 +92,9 @@ def main():
     out.append("    }\n}\n")
     out.append('/** Loot containers of a landmark as "x,y,z,tier;...", from its 0, 0, 0. */\nfunction buildLoot(name: str, q: num): str {\n    line all = {' + ", ".join(f'"{n}{q}": "' + ";".join(",".join(map(str, v)) for v in t["loot"]) + '"' for n, q, t in index) + "};\n    return all[name + q] as str;\n}\n")
     out.append('/** The corners of its vault door, "" for none. */\nfunction buildDoor(name: str, q: num): str {\n    line all = {' + ", ".join(f'"{n}{q}": "{",".join(map(str, t["door"]))}"' for n, q, t in index) + "};\n    return all[name + q] as str;\n}\n")
+    src = (ROOT / "builds/hub.py").read_text()
+    counters = eval(src[src.index("COUNTERS = [") + 11:src.index("]\n", src.index("COUNTERS = [")) + 1])
+    out.append('/** The hub\'s counters: "id,title,middle x,z,half width x,z,sign x,y,z,note", from the hub\'s middle. */\nfunction hubCounters(): list[str] {\n    return [' + ", ".join(json.dumps(",".join(map(str, (c[0], c[1], *c[3:], c[2])))) for c in counters) + "];\n}\n")
     (ROOT / "src/generated/builds.tc").write_text("\n".join(out))
 
 

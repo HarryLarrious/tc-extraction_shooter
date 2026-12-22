@@ -6,39 +6,54 @@
 A gun is one item whose first model number picks a frame. A frame puts the body,
 bolt, magazine and hands together, each where that moment has them, under one
 view transform. FRAMES lists them; src/combat/guns.tc steps through them."""
+import math
 import pathlib
 import sys
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from modelkit import LL, ROOT, Model, bake, elements, quads, save_model, write
-from render import draw
+from render import draw, rot
 
 
 # ---------------------------------------------------------------- shared parts
 def hands(m, grip, fore, kind="rifle"):
-    """Gloves on the grip (y, z) and the fore-end (y, z), sleeves running back to the shoulders."""
+    """Where the player's own hands go: wrist (x, y, z) and the way to the elbow."""
     y, z = grip
-    m.group("right")
-    m.box("glove", 6.9, 9.35, y - 3.3, y - .4, z - .5, z + 2.3, ("x", -16, (8, y, z)))
-    for i in range(3):                                   # fingers round the front of the grip
-        m.box("glove", 6.75, 9.0, y - 1.35 - i * .85, y - .62 - i * .85, z - 1.25, z - .3, ("x", -16, (8, y, z)))
-    m.box("glove", 6.6, 7.25, y - .75, y + .05, z - .9, z + 1.6, ("x", -8, (8, y, z)))      # thumb
-    m.box("dark", 7.2, 9.5, y - 3.4, y - 2.9, z + 1.6, z + 2.7, ("x", -16, (8, y, z)))
-    m.box("sleeve", 7.3, 10.2, y - 5.2, y - 2.2, z + 2.0, z + 13.5, ("y", 14, (8.7, y, z + 2)))
-    m.box("tape", 7.15, 10.35, y - 5.35, y - 2.05, z + 2.2, z + 3.4, ("y", 14, (8.7, y, z + 2)))
+    m.arms = {"right": ((8.7, y - 1.7, z + .8), (.34, -.50, 1)), "left": None}
     y, z = fore
-    m.group("left")
-    m.box("glove", 6.5, 9.5, y - 1.5, y - .15, z - 1.5, z + 1.9)
-    for i in range(4):
-        m.box("glove", 9.1, 9.75, y - .9, y + .85, z - 1.45 + i * .84, z - .72 + i * .84)
-    m.box("glove", 6.2, 6.85, y - .9, y + .9, z - .9, z + .1)
-    m.box("dark", 6.4, 9.3, y - 1.75, y - 1.3, z + .4, z + 2.1)
-    m.box("sleeve", 5.6, 8.6, y - 4.0, y - 1.2, z + 1.6, z + 14, ("y", -24, (7.6, y, z + 1.6)))
-    m.box("tape", 5.45, 8.75, y - 4.15, y - 1.05, z + 1.9, z + 3.1, ("y", -24, (7.6, y, z + 1.6)))
-    m.group("body")
+    m.arms["left"] = ((6.7, y - .7, z - .2), (-.58, -.62, 1))
     return m
+
+
+def arm(m, side, shift):
+    """An arm as the transform of a player head, whose cube fills one block."""
+    wrist, way = m.arms[side]
+    w = (np.array(wrist, float) + shift) / 16
+    y = np.array(way, float) / np.linalg.norm(way)
+    x = np.cross((0, 1.0, 0), y)
+    x /= np.linalg.norm(x)
+    z = np.cross(x, y)
+    if side == "left":                   # mirrored: that is how the shader knows it
+        x = -x
+    A = np.eye(4)
+    size = np.array((3.5, 13.5, 3.5)) / 16
+    A[:3, 0], A[:3, 1], A[:3, 2] = x * size[0], y * size[1], z * size[2]
+    A[:3, 3] = w - (x * size[0] + z * size[2]) / 2 - y * .09
+    head = np.array([[2, 0, 0, .5], [0, -2, 0, 0], [0, 0, -2, .5], [0, 0, 0, 1.0]])
+    return [round(float(v), 5) for v in (A @ head).ravel()]
+
+
+def held(r, t):
+    """A display transform that lands where (r, t) would: the client moves a loaded
+    crossbow 0.641864 blocks in and turns it 10 degrees before drawing it."""
+    back = rot("y", -10)
+    R = back @ rot("x", r[0]) @ rot("y", r[1]) @ rot("z", r[2])
+    T = back @ (np.array(t, float) + (.641864 * 16, 0, 0))
+    y = math.degrees(math.asin(max(-1, min(1, R[0, 2]))))
+    return [round(math.degrees(math.atan2(-R[1, 2], R[2, 2])), 3), round(y, 3), round(math.degrees(math.atan2(-R[0, 1], R[0, 0])), 3)], [round(float(v), 3) for v in T]
 
 
 def grip(m, mat, y, z, length=4.3, lean=-17, half=.62):
@@ -77,7 +92,7 @@ def irons(m, front, back, y, up=1.0):
 
 # ---------------------------------------------------------------- the guns
 def rook():
-    m = Model(5)
+    m = Model(2)
     m.mid("poly", .66, 7.7, 9.0, 3.4, 12.6, decal={"sides": "text:ROOK 9"}).mid("park", .3, 7.45, 7.7, 3.8, 6.8)
     m.tube("steel", .36, 9.75, 2.6, 5).tube("dark", .2, 9.75, 2.56, 2.6)
     guard(m, 6.2, 9.6, 7.75)
@@ -92,7 +107,7 @@ def rook():
 
 
 def wasp():
-    m = Model(4)
+    m = Model(2)
     m.mid("park", .86, 8.0, 10.3, 2.4, 13.4, decal={"sides": "screws"}).mid("blued", .7, 10.3, 10.6, 2.6, 13.2)
     m.tube("blued", .82, 9.25, -3.2, 2.4, decal={"sides": "vents"}).tube("steel", .34, 9.25, -4.6, -3.2).tube("dark", .22, 9.25, -4.66, -4.6)
     m.pair("dark", .8, .87, 8.9, 9.6, -2.6, 1.8, decal={"sides": "vents"})
@@ -110,7 +125,7 @@ def wasp():
 
 
 def latch():
-    m = Model(4)
+    m = Model(2)
     wood = ("x", 5, (8, 8.4, 13))
     m.mid("wood", .82, 7.2, 8.9, -3.4, 5.6).mid("wood", .8, 8.75, 9.9, -2.6, 3.4)
     m.mid("wood", .84, 6.6, 9.0, 5.2, 13.4).mid("wood", .78, 5.4, 8.7, 13.0, 20.8, wood).mid("wood", .74, 4.4, 5.8, 16.2, 20.8, wood).mid("rubber", .8, 4.2, 8.9, 20.8, 21.5, wood)
@@ -128,7 +143,7 @@ def latch():
 
 
 def marrow():
-    m = Model(4)
+    m = Model(2)
     m.mid("olive", .9, 7.8, 9.4, 2.4, 13.8, decal={"sides": "text:MARROW"}).mid("park", .82, 9.4, 10.6, 2.0, 13.6, decal={"sides": "screws"})
     m.mid("park", .92, 8.0, 10.35, -6.0, 2.4, decal={"sides": "vents", "down": "vents"}).mid("olive", .96, 8.7, 9.7, -5.4, 1.8, decal={"sides": "vents"})
     rail(m, 10.6, -5.8, 13.0)
@@ -149,7 +164,7 @@ def marrow():
 
 
 def breaker():
-    m = Model(4)
+    m = Model(2)
     m.mid("park", .92, 7.8, 10.4, 4.0, 13.0, decal={"sides": "screws"}).mid("blued", .6, 10.4, 10.7, 4.4, 12.6)
     m.tube("blued", .66, 9.7, -11.6, 4.0).tube("dark", .5, 9.7, -11.66, -11.6).tube("steel", .56, 8.2, -9.6, 4.0).tube("blued", .7, 8.2, -10.2, -9.4)
     m.mid("blued", .3, 8.2, 10.0, -8.6, -7.9)
@@ -167,7 +182,7 @@ def breaker():
 
 
 def longreach():
-    m = Model(4)
+    m = Model(2)
     m.mid("tan", .92, 7.2, 9.0, -4.4, 13.8, decal={"sides": "text:LR-12"}).mid("tan", .8, 6.7, 7.3, -3.2, 5.4)
     m.mid("blued", .7, 9.0, 10.3, 2.6, 13.2).tube("blued", .52, 9.6, -12.4, 2.8).tube("park", .82, 9.6, -15.4, -12.2, decal={"sides": "vents"}).tube("dark", .32, 9.6, -15.46, -15.4)
     rail(m, 10.3, 3.0, 12.6)
@@ -186,7 +201,7 @@ def longreach():
 
 
 def gristle():
-    m = Model(4)
+    m = Model(2)
     m.mid("park", 1.1, 7.6, 10.3, 1.0, 14.0, decal={"sides": "text:GRISTLE"}).mid("ochre", 1.0, 10.3, 10.9, 2.0, 11.6, decal={"up": "stripes"})
     m.tube("steel", .6, 9.3, -10.6, 1.0).tube("blued", .86, 9.3, -13.4, -10.4, decal={"sides": "vents"}).tube("dark", .4, 9.3, -13.46, -13.4)
     m.pair("park", .7, 1.0, 8.5, 10.1, -6.6, 1.0, decal={"sides": "vents"}).mid("park", .95, 10.0, 10.35, -6.6, 1.0, decal={"up": "vents"})
@@ -208,13 +223,13 @@ def gristle():
 # id, name, class, price, damage, rounds a minute, magazine, reload ticks, spread hip, spread aimed, kick up, kick side,
 # range where damage starts to drop, damage left past twice that, pellets, zoom, speed, ammo, automatic, loudness (blocks)
 GUNS = [
-    ("rook", "Rook 9", "Sidearm", 350, 14, 360, 14, 32, 1.4, .35, .9, .35, 28, .55, 1, 1.15, .98, "ammo_light", 0, 60, rook),
-    ("wasp", "Wasp W-3", "SMG", 1400, 11, 860, 32, 40, 2.2, .9, .55, .45, 22, .5, 1, 1.15, .97, "ammo_light", 1, 62, wasp),
-    ("latch", "Latch", "Marksman rifle", 900, 32, 190, 10, 48, 2.0, .16, 1.9, .5, 60, .75, 1, 1.5, .93, "ammo_medium", 0, 92, latch),
-    ("marrow", "Marrow 556", "Assault rifle", 2600, 18, 640, 30, 46, 2.1, .42, .8, .5, 48, .65, 1, 1.35, .93, "ammo_medium", 1, 88, marrow),
-    ("breaker", "Breaker", "Shotgun", 1800, 12, 72, 6, 62, 4.6, 3.4, 4.2, 1.1, 12, .25, 9, 1.1, .94, "ammo_shell", 0, 84, breaker),
-    ("longreach", "Longreach", "Sniper rifle", 4200, 98, 42, 5, 66, 5.0, .02, 5.2, .8, 140, .85, 1, 3.5, .88, "ammo_heavy", 0, 120, longreach),
-    ("gristle", "Gristle", "Machine gun", 3900, 24, 560, 75, 96, 3.6, 1.1, .85, .8, 56, .7, 1, 1.25, .82, "ammo_heavy", 1, 104, gristle),
+    ("rook", "Rook 9", "Sidearm", 300, 16, 300, 14, 28, 1.2, .3, .7, .25, 26, .55, 1, 1.15, 1.0, "ammo_light", 0, 45, rook),
+    ("wasp", "Wasp W-3", "SMG", 900, 10, 780, 32, 38, 1.9, .8, .4, .35, 24, .5, 1, 1.15, 1.0, "ammo_light", 1, 48, wasp),
+    ("latch", "Latch", "Marksman rifle", 1100, 34, 170, 10, 44, 1.8, .12, 1.4, .4, 65, .75, 1, 1.5, .97, "ammo_medium", 0, 70, latch),
+    ("marrow", "Marrow 556", "Assault rifle", 2400, 17, 600, 30, 44, 1.9, .36, .6, .4, 50, .65, 1, 1.35, .97, "ammo_medium", 1, 68, marrow),
+    ("breaker", "Breaker", "Shotgun", 1500, 11, 70, 6, 58, 4.2, 3.2, 3.2, .8, 13, .3, 9, 1.1, .97, "ammo_shell", 0, 62, breaker),
+    ("longreach", "Longreach", "Sniper rifle", 3800, 110, 40, 5, 62, 4.6, .02, 4.4, .6, 150, .85, 1, 3.5, .94, "ammo_heavy", 0, 90, longreach),
+    ("gristle", "Gristle", "Machine gun", 3600, 22, 540, 75, 90, 3.0, .95, .62, .6, 55, .7, 1, 1.25, .9, "ammo_heavy", 1, 80, gristle),
 ]
 
 # ---------------------------------------------------------------- frames
@@ -263,12 +278,18 @@ def build(row):
 
     def posed(model, pose):
         name = f"{model}_{pose}"
-        r, t = ps[pose]
+        r, t = held(*ps[pose])
         write(LL / f"models/{name}.json", {"parent": f"ll:{model}", "display": {"firstperson_righthand": {"rotation": r, "translation": [round(v, 3) for v in t], "scale": [s] * 3}}})
         return {"type": "minecraft:model", "model": f"ll:{name}"}
+    def limb(side, pose, shift):
+        """The player's own arm: a head with their skin, under the pose's transform."""
+        base = f"item/{gid}/arm_{pose}"
+        r, t = held(*ps[pose])
+        write(LL / f"models/{base}.json", {"gui_light": "front", "textures": {"particle": f"ll:item/{gid}"}, "display": {"firstperson_righthand": {"rotation": r, "translation": t, "scale": [s] * 3}}})
+        return {"type": "minecraft:special", "base": f"ll:{base}", "model": {"type": "minecraft:player_head"}, "transformation": arm(m, side, shift)}
     entries = []
     for n, (_, pose, bolt, mag, left) in enumerate(FRAMES):
-        parts = [posed(part("body", {"body"}, (0, 0, 0)), pose), posed(part("right", {"right"}, (0, 0, 0)), pose)]
+        parts = [posed(part("body", {"body"}, (0, 0, 0)), pose), limb("right", pose, (0, 0, 0))]
         back = TRAVEL[gid] * bolt
         parts.append(posed(part("bolt", {"bolt"}, (0, 0, back)), pose))
         shell = gid == "breaker"
@@ -280,14 +301,11 @@ def build(row):
             left = ((mag or (0, 0, 0))[1], y + (mag or (0,))[0] * .5, z)
         elif gid == "breaker" and bolt:
             left = (left[0], left[1], left[2] + back)
-        try:
-            parts.append(posed(part("left", {"left"}, left), pose))
-        except SystemExit:
-            pass                               # reached out of the model's room: out of sight anyway
+        parts.append(limb("left", pose, left))
         entries.append({"threshold": n, "model": {"type": "minecraft:composite", "models": parts}})
     whole = [e for e in elements(m, {"body", "bolt", "mag"})]
     small = gid == "rook"
-    show = {"thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, 2.4, 1.5], "scale": [.62] * 3}, "thirdperson_lefthand": {"scale": [0, 0, 0]}, "firstperson_lefthand": {"scale": [0, 0, 0]},
+    show = {"thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, -.4, 1.0], "scale": [.72] * 3}, "thirdperson_lefthand": {"scale": [0, 0, 0]}, "firstperson_lefthand": {"scale": [0, 0, 0]},
             "gui": {"rotation": [18, 118, 0], "translation": [0 if small else -.4, 1.2 if small else .2, 0], "scale": [.86 if small else .5] * 3},
             "ground": {"rotation": [0, 0, 88], "translation": [0, 1, 0], "scale": [.6] * 3}, "fixed": {"rotation": [0, 90, 0], "translation": [0, 0, 0], "scale": [.8] * 3}, "head": {"scale": [0, 0, 0]}}
     save_model(m, f"item/{gid}", whole, show)

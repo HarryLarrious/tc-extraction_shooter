@@ -18,8 +18,10 @@ what you carried stays up there.
 | F, Q | Reload; drop what is in hand |
 | Sneak | Steadier, quieter, harder to see |
 
-In the hub, right click at a counter: stores, lockers, workbench, contracts, the
-range to the north, the lift in the middle. A raid lasts 20 minutes on your own
+In the hub, walk up to a counter and click, wherever you look: stores, lockers,
+workshop, contracts, the lift in the middle. The range is to the north. Nobody can be
+hurt down here, and anyone without a gun is handed the standard kit: a Wasp, a Rook, 90
+rounds, bandages, a shield cell and a scrap plate. It sells for nothing. A raid lasts 20 minutes on your own
 clock. Lifts are the green marks on the compass. Calling one takes 28 seconds and
 a siren that every machine nearby hears.
 
@@ -30,7 +32,7 @@ a siren that every machine nearby hears.
 | | |
 | --- | --- |
 | Skitter | Rushes, circles, leaps |
-| Howler | Keeps back and screams: everything in earshot comes, and two more |
+| Howler | Keeps back and screams: everything in earshot comes, and one more |
 | Harrier | Circles overhead and fires in bursts. The fans are its weak spot |
 | Warden | Plated, two rail guns. Its core glows at the back |
 | Bastion | The same idea the size of a house, with rockets. At The Kneeling One |
@@ -54,10 +56,17 @@ backs off when they run late, because the node is shared with other plots.
 
 ## Sound
 
-Every clip is synthesized (`tools/gen_audio.py`), no samples. Each gun is rendered as
+Every clip in the pack is synthesized (`tools/gen_audio.py`), no samples. Footsteps are
+the game's own, set lower and quieter. Each gun is rendered as
 heard close, under a roof, at middle distance, far off and through a wall, and every
 listener gets the right one for where they stand, late by the time sound takes to
 reach them (`src/audio/audio.tc`).
+
+## Your own hands
+
+Guns are loaded crossbows, so others see them held in both hands. In first person the
+arms are yours: the model carries two player heads with your skin, and
+`shaders/core/entity` stretches them into arms.
 
 ## Layout
 
@@ -81,6 +90,7 @@ python3 tools/gen_robots.py      # machines and their numbers  -> build/robots.p
 python3 tools/gen_items.py       # loot                        -> build/items.png
 python3 tools/gen_ui.py          # HUD, menus, post effects
 python3 tools/gen_audio.py       # every sound
+python3 tools/balance.py         # do fights and raids come out as meant? run after changing numbers
 python3 tools/preview_world.py 7 # a map of a world, without the game
 ~/Projects/mcp_servers/tc-builder/.venv/bin/python tools/gen_builds.py  # landmarks
 python3 tools/build_pack.py --publish   # check, zip, push to pack-dist, update the address
@@ -93,7 +103,7 @@ The generators need numpy, scipy, Pillow, ffmpeg and glslc.
 
 | Command | What |
 | --- | --- |
-| `@hubbuild` | Build the Cistern (once per plot) |
+| `@hubbuild` | Build the Cistern (once per plot, and after changing `builds/hub.py`) |
 | `@gen [seed] [clean]` | Make a new surface; `clean` also sweeps the sky. `@halt` stops it |
 | `@state` | Progress, and how the server's ticks are doing |
 | `@go KIND`, `@tp X Y Z` | Look around |

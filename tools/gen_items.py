@@ -15,7 +15,7 @@ from render import draw
 
 
 def M():
-    return Model(4)
+    return Model(2)
 
 
 def ammo(mat, shell, r, text):
@@ -77,8 +77,8 @@ MODELS = {
     "warden_core": M().tube("white", 4.8, 8, 4, 12).tube("alarm", 3.5, 8, 3.4, 12.6).tube("ochre", 5.1, 8, 7, 9).tube("dark", 1.5, 8, 3.2, 12.8).box("steel", 7.4, 8.6, 12.4, 15, 7, 9),
     "bastion_core": M().tube("white", 6.2, 8, 3, 13).tube("cyan", 4.6, 8, 2.2, 13.8).tube("brass", 6.5, 8, 6.6, 9.4).tube("dark", 2, 8, 2, 14),
     "pack1": pack(1), "pack2": pack(2), "pack3": pack(3), "plate1": plate(1), "plate2": plate(2), "plate3": plate(3),
-    "crate": Model(3).box("park", 0, 16, 0, 11, 2, 14, decal={"south": "panel", "sides": "panel"}).box("ochre", -.3, 16.3, 10.6, 13, 1.7, 14.3, decal={"south": "stripes", "up": "stripes"}).box("steel", 6.4, 9.6, 8, 11, 14, 14.8).pair("dark", 6.4, 8.3, -.2, 11, 1.8, 3.4).pair("dark", 6.4, 8.3, -.2, 11, 12.6, 14.2).box("glow", 7.4, 8.6, 11.4, 12.2, 14.3, 14.4),
-    "tomb": Model(3).box("olive", 2, 14, 0, 8, 4, 12, decal={"south": "panel"}).box("tape", 1.8, 14.2, 6, 8.6, 3.8, 12.2).box("rubber", 4, 12, 1, 5, 12, 13.6).pair("dark", 2, 3, 0, 8, 3, 4),
+    "crate": Model(2).box("park", 0, 16, 0, 11, 2, 14, decal={"south": "panel", "sides": "panel"}).box("ochre", -.3, 16.3, 10.6, 13, 1.7, 14.3, decal={"south": "stripes", "up": "stripes"}).box("steel", 6.4, 9.6, 8, 11, 14, 14.8).pair("dark", 6.4, 8.3, -.2, 11, 1.8, 3.4).pair("dark", 6.4, 8.3, -.2, 11, 12.6, 14.2).box("glow", 7.4, 8.6, 11.4, 12.2, 14.3, 14.4),
+    "tomb": Model(2).box("olive", 2, 14, 0, 8, 4, 12, decal={"south": "panel"}).box("tape", 1.8, 14.2, 6, 8.6, 3.8, 12.2).box("rubber", 4, 12, 1, 5, 12, 13.6).pair("dark", 2, 3, 0, 8, 3, 4),
     "blank": M().box("dark", 8, 8.01, 8, 8.01, 8, 8.01),
     "btn_next": M().box("ochre", 4, 12, 7.2, 8.8, 7.5, 8.5).box("ochre", 9, 13, 9.6, 11.2, 7.5, 8.5, ("z", -45, (11, 9, 8))).box("ochre", 9, 13, 4.8, 6.4, 7.5, 8.5, ("z", 45, (11, 7, 8))),
 }
@@ -89,15 +89,15 @@ ITEMS = [
     ("bandage", "Bandage", "med", 5, 45, 1, 46, "Hold: mends 35 health."), ("medkit", "Field kit", "med", 2, 240, 3, 12, "Hold: mends everything."),
     ("stim", "Runner's stim", "med", 3, 160, 2, 14, "Hold: 12 seconds of speed and steady breath."), ("shield_cell", "Shield cell", "med", 5, 90, 2, 34, "Hold: charges 50 shield."),
     ("frag", "Frag grenade", "throw", 4, 130, 2, 18, "Throw it. Machines in a bunch hate it."), ("lure", "Screamer", "throw", 3, 110, 2, 12, "Throw it: every machine in earshot goes to look."),
-    ("flare", "Drop flare", "throw", 1, 700, 4, 3, "Fire it under open sky: a supply drop comes. So does everybody else."), ("keycard", "Vault card", "key", 1, 900, 4, 3, "Opens one bunker vault."),
-    ("scrap", "Scrap metal", "part", 20, 18, 1, 90, "Hull plate, bent and rusted."), ("wiring", "Copper wiring", "part", 20, 26, 1, 64, "Stripped from something that used to talk."),
+    ("flare", "Drop flare", "throw", 1, 560, 4, 3, "Fire it under open sky: a supply drop comes. So does everybody else."), ("keycard", "Vault card", "key", 1, 700, 4, 3, "Opens one bunker vault."),
+    ("scrap", "Scrap metal", "part", 20, 18, 1, 90, "Hull plate, bent and rusted."), ("wiring", "Copper wiring", "part", 20, 24, 1, 64, "Stripped from something that used to talk."),
     ("cloth", "Salvaged cloth", "part", 20, 20, 1, 50, "Canvas and seat belts."), ("chem", "Reagent", "part", 10, 60, 2, 30, "Smells of pears. Don't."),
-    ("circuit", "Control board", "part", 10, 85, 2, 34, "Still warm."), ("servo", "Servo motor", "part", 10, 110, 2, 18, "Out of a machine's hip."),
-    ("optic", "Machine eye", "part", 5, 190, 3, 8, "It follows you round the room."), ("alloy", "Lift-grade alloy", "part", 10, 210, 3, 12, "Lighter than it has any right to be."),
-    ("fuel_cell", "Fuel cell", "part", 5, 320, 3, 7, "Handle by the ends."), ("harrow_core", "Harrow core", "part", 5, 420, 3, 2, "What a machine has for a heart."),
+    ("circuit", "Control board", "part", 10, 78, 2, 34, "Still warm."), ("servo", "Servo motor", "part", 10, 100, 2, 18, "Out of a machine's hip."),
+    ("optic", "Machine eye", "part", 5, 190, 3, 8, "It follows you round the room."), ("alloy", "Lift-grade alloy", "part", 10, 150, 3, 12, "Lighter than it has any right to be."),
+    ("fuel_cell", "Fuel cell", "part", 5, 220, 3, 7, "Handle by the ends."), ("harrow_core", "Harrow core", "part", 5, 290, 3, 2, "What a machine has for a heart."),
     ("warden_core", "Warden core", "part", 2, 1500, 4, 0, "Only a Warden has one, and only once."), ("bastion_core", "Bastion core", "part", 1, 6500, 5, 0, "Nobody at the Cistern has ever seen two."),
-    ("watch", "Pocket watch", "trinket", 3, 260, 3, 10, "Stopped at 4:12."), ("cassette", "Mixtape", "trinket", 3, 180, 2, 14, "Side B is just rain."),
-    ("figurine", "Brass runner", "trinket", 2, 520, 4, 4, "First prize, some race, some year."), ("music_box", "Music box", "trinket", 1, 980, 5, 2, "Plays four bars, then thinks about it."),
+    ("watch", "Pocket watch", "trinket", 3, 200, 3, 10, "Stopped at 4:12."), ("cassette", "Mixtape", "trinket", 3, 180, 2, 14, "Side B is just rain."),
+    ("figurine", "Brass runner", "trinket", 2, 420, 4, 4, "First prize, some race, some year."), ("music_box", "Music box", "trinket", 1, 640, 5, 2, "Plays four bars, then thinks about it."),
     ("pack1", "Satchel", "pack", 1, 300, 1, 6, "Carries 9 more things."), ("pack2", "Field pack", "pack", 1, 1300, 3, 3, "Carries 18 more things."), ("pack3", "Hauler's frame", "pack", 1, 3800, 4, 1, "Carries 27 more things."),
     ("plate1", "Scrap plate", "plate", 1, 400, 1, 7, "Shield 40."), ("plate2", "Ceramic plate", "plate", 1, 1700, 3, 3, "Shield 70."), ("plate3", "Warden plate", "plate", 1, 4600, 5, 1, "Shield 100."),
 ]

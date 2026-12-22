@@ -295,8 +295,8 @@ def machines():
     o = {}
     for i in range(3):
         r = rng(f"skit{i}")
-        x = add(np.zeros(int(.14 * SR)), ring([2100 * r.uniform(.9, 1.1), 3400, 5300], .05, (.008, .006, .004), (.5, .5, .4), r), 0, .8)
-        o[f"skitter_step{i + 1}"] = add(x, servo(r, .07, 340, 620), .01, .25)
+        x = lp(noise(r, .09), 1500) * np.exp(-t(.09) / .012) + .5 * sweep(260, 120, .09, .015) * np.exp(-t(.09) / .014)
+        o[f"skitter_step{i + 1}"] = lp(add(x, ring([620 * r.uniform(.92, 1.08), 1040], .09, (.012, .008), (.3, .15), r), .001, .5), 2400)
         r = rng(f"ward{i}")
         x = thud(r, 52, .7, 310 * r.uniform(.94, 1.06))
         x = add(x, servo(r, .38, 95, 150), .0, .30)
@@ -377,22 +377,35 @@ def blasts():
 
 
 # ---------------------------------------------------------------- people, place, interface
-def steps():
-    o = {}
-    kinds = {"grass": (260, 3400, .055, .5), "stone": (500, 5200, .022, .9), "metal": (400, 4800, .02, .6), "sand": (200, 2300, .075, .35), "gravel": (700, 6800, .06, .5), "snow": (300, 2600, .085, .4)}
-    for k, (a, b, d, heel) in kinds.items():
-        for i in range(3):
-            r = rng(f"{k}{i}")
-            n = noise(r, .28)
-            if k in ("gravel", "snow", "grass"):
-                n = n * (.35 + (r.random(len(n)) > .9) * 1.6)
-            y = bp(n, a, b) * np.exp(-t(.28) / d) * np.minimum(1, t(.28) / .004)
-            y = add(y, bp(n[::-1], a, b * .7)[:int(.16 * SR)] * np.exp(-t(.16) / (d * .8)), .07, .45)
-            y = add(y, sweep(150, 62, .1, .02) * np.exp(-t(.1) / .022), 0, heel)
-            if k == "metal":
-                y = add(y, ring((410 * r.uniform(.95, 1.05), 930, 1720, 2900), .26, (.07, .05, .04, .02), (.4, .4, .3, .2), r), 0, .55)
-            o[f"step_{k}{i + 1}"] = y[:int(.3 * SR)]
-    return o
+def footsteps():
+    """People's steps are Minecraft's own recordings, played by the client in time
+    with its own feet: only heavier (a little lower) and calmer. Nothing is copied,
+    the pack just names them again. Needs an installed game for the list."""
+    for base in ("~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/assets", "~/.local/share/PrismLauncher/assets", "~/.minecraft/assets", "~/.gradle/caches/fabric-loom/assets"):
+        base = pathlib.Path(base).expanduser()
+        for idx in sorted(base.glob("indexes/*.json"), key=lambda q: q.stat().st_mtime, reverse=True):
+            ent = json.loads(idx.read_text())["objects"].get("minecraft/sounds.json")
+            f = ent and base / "objects" / ent["hash"][:2] / ent["hash"]
+            if not f or not f.exists():
+                continue
+            out = {}
+            for k, v in json.loads(f.read_text()).items():
+                if not (k.startswith("block.") and k.endswith(".step")):
+                    continue
+                takes = []
+                for q in v["sounds"]:
+                    q = {"name": q} if isinstance(q, str) else dict(q)
+                    for pitch in (.84, .90, .96):
+                        takes.append({**q, "pitch": round(q.get("pitch", 1) * pitch, 3), "volume": round(q.get("volume", 1) * .72, 3)})
+                out[k] = {**{x: v[x] for x in ("subtitle",) if x in v}, "replace": True, "sounds": takes}
+            write_json(ROOT / "pack/assets/minecraft/sounds.json", out)
+            return len(out)
+    print("no installed game found: the pack's footsteps stay as they are")
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
 
 
 def loops():
@@ -491,7 +504,7 @@ def sum_at(notes, f):
 # ---------------------------------------------------------------- writing
 def level(name):
     """Peak each clip is stored at: what sets loudness is the plot, this keeps families even."""
-    for k, v in (("amb_", .5), ("step_", .5), ("ui_", .5), ("drone_loop", .55), ("ear_ring", .35), ("hit_mark", .55), ("case", .4), ("cloth", .4), ("loot_search", .5), ("ads", .35)):
+    for k, v in (("amb_", .5), ("ui_", .5), ("skitter_step", .5), ("drone_loop", .55), ("ear_ring", .35), ("hit_mark", .55), ("case", .4), ("cloth", .4), ("loot_search", .5), ("ads", .35)):
         if name.startswith(k):
             return v
     return .95
@@ -519,11 +532,15 @@ def group(f):
 
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
+    if not only:
+        for old in OUT.glob("*.ogg"):
+            old.unlink()
+    print(footsteps(), "footstep events")
     clips = {}
     with concurrent.futures.ProcessPoolExecutor() as pool:
         for d in pool.map(gun_job, [(g, k) for g in GUNS for k in (1, 2, 3)]):
             clips.update(d)
-        for d in pool.map(group, [reload_parts, machines, blasts, steps, loops, interface]):
+        for d in pool.map(group, [reload_parts, machines, blasts, loops, interface]):
             clips.update(d)
         # what carries: machines and handling heard through walls and from a long way off
         for k in [k for k in clips if k.startswith(("warden_", "bastion_", "howler_", "skitter_alert", "machine_shot", "drone_alert", "part_break", "lift_siren", "rocket"))]:

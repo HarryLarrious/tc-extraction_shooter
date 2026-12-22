@@ -46,7 +46,7 @@ def ring(m, mat, cy, cz, r, deep, thick, n=12, skip=(), cx=8, axis="z", wide=1.0
 
 def skitter_hull():
     """An arrowhead with a scorpion's tail."""
-    m = Model(4)
+    m = Model(2)
     m.mid("carbon", 1.7, 6.6, 8.6, -2, 16).mid("ember", .5, 8.55, 8.8, -1, 15)
     m.pair("armour", .7, 4.4, 8.3, 9.3, 1, 18.6, ("y", 13, (2.4, 8.8, 18)))
     m.pair("armour", 1.0, 3.8, 9.2, 10.1, -3, 11, ("y", 19, (2, 9.6, 11)))
@@ -63,7 +63,7 @@ def skitter_hull():
 
 def howler_hull():
     """A thin body under a broken halo: the ring is what it screams with."""
-    m = Model(4)
+    m = Model(2)
     m.mid("carbon", 1.9, 6.4, 9, -4, 15).mid("ember", .5, 6.2, 6.5, -2, 13)
     m.pair("armour", 1.2, 3.9, 7.8, 8.9, -3, 16.5, ("y", 9, (2, 8, 16))).mid("armour", 2.0, 8.9, 10.2, 2, 17, ("x", 12, (8, 9, 6)))
     m.pair("carbon", 3.4, 4.6, 6.4, 8, 1, 11, ("z", -26, (3.4, 7.4, 6))).mid("armour", 2.7, 7.4, 8.4, 15, 19.4, ("x", 24, (8, 8, 15)))
@@ -83,13 +83,13 @@ def howler_hull():
 
 def eye(mat, w=2.2, h=.34):
     """A slit, with one brighter spot that looks at you."""
-    m = Model(6)
+    m = Model(2)
     m.mid("dark", w + .35, 8 - h - .3, 8 + h + .3, 7.4, 8.2).mid(mat, w, 8 - h, 8 + h, 8.2, 8.4)
     return m.mid("glow" if mat == "ember" else "alarm", h * 1.5, 8 - h * 1.5, 8 + h * 1.5, 8.3, 8.62)
 
 
 def femur(heavy=False):
-    m = Model(4 if not heavy else 3)
+    m = Model(2 if not heavy else 1)
     h = 1.55 if heavy else .92
     m.pair("carbon", h * .3, h * .85, 7.4, 24.2, 8 - h * .5, 8 + h * .3).mid("bright", h * .24, 9, 23, 8 - h * .3, 8 + h * .1)
     m.mid("armour", h * 1.15, 9.4, 19, 8 + h * .35, 8 + h * .95, ("x", 3, (8, 9, 8))).mid("armour", h * .85, 15.4, 27.2, 8 + h * .9, 8 + h * 1.45, ("x", 4, (8, 16, 8)))
@@ -98,7 +98,7 @@ def femur(heavy=False):
 
 
 def tibia(heavy=False):
-    m = Model(4 if not heavy else 3)
+    m = Model(2 if not heavy else 1)
     h = 1.45 if heavy else .8
     # the spike over the knee, then a shin that thins to a point
     y, z = chain(m, "armour", 11, 8 + h * .5, [(174, 6.2 if heavy else 7.4, h * .6, h * .32)])
@@ -118,7 +118,7 @@ def tibia(heavy=False):
 
 def warden_hull():
     """A hunched back of overlapping scales over a lit spine; high shoulders, no head of its own."""
-    m = Model(3)
+    m = Model(1.5)
     m.mid("carbon", 4.6, 4.4, 9.4, -8, 19).mid("ember", 1.0, 9.3, 10.6, -7, 17).pair("carbon", 1.8, 3.2, 9, 12.6, -5, 17)
     for i in range(6):                   # scales, each lifting over the next
         z, half = 15.5 - i * 5.0, 8.2 - i * .85
@@ -137,7 +137,7 @@ def warden_hull():
 
 
 def core(r=2.6):
-    m = Model(4)
+    m = Model(2)
     m.tube("carbon", r * 1.3, 8, 7.2, 9.6).tube("ember", r * .92, 8, 6.6, 7.22).tube("glow", r * .42, 8, 6.3, 6.7)
     for a in (0, 60, 120):
         m.box("armour", 8 - r * 1.35, 8 + r * 1.35, 8 - r * .13, 8 + r * .13, 6.1, 6.6, ("z", a, (8, 8, 6.4)))
@@ -157,7 +157,7 @@ def rail_gun(m, x, y, z0, z1, k=1.0):
 
 def warden_turret():
     """The head: a visored wedge with horns laid back, a rail gun at each cheek."""
-    m = Model(4)
+    m = Model(2)
     m.mid("carbon", 3.2, 5.8, 9.4, 1, 14).mid("armour", 3.7, 9.4, 10.8, 1.5, 17.5, ("x", 15, (8, 10, 8))).mid("armour", 2.6, 10.7, 11.7, -1.5, 11, ("x", 11, (8, 11, 6))).mid("shell", .6, 11.6, 12, -1, 10.6, ("x", 11, (8, 11, 6)))
     m.pair("armour", 3.0, 4.2, 5.2, 9.8, 4, 17, ("y", 11, (3.6, 8, 16))).pair("carbon", 1.4, 2.6, 4.2, 6.2, 9, 18.6, ("y", -5, (2, 5, 9))).pair("bright", 1.5, 2.0, 3.8, 4.6, 14, 20, ("y", -7, (1.7, 4, 14)))
     m.mid("ember", 1.3, 5.5, 5.9, 3, 13)
@@ -167,7 +167,7 @@ def warden_turret():
 
 def drone_hull():
     """A blade with a fan in each wing."""
-    m = Model(4)
+    m = Model(2)
     m.mid("carbon", 1.8, 7, 9, -1, 16).mid("armour", 1.6, 9.0, 10.1, -2, 13, ("x", 8, (8, 9, 12))).mid("shell", .4, 10.0, 10.35, -1, 12, ("x", 8, (8, 9, 12)))
     m.pair("armour", .4, 2.7, 8.2, 9.2, 5, 19.4, ("y", 9, (1.4, 8.6, 19))).mid("carbon", 1.2, 6.2, 7.2, 4, 14).mid("ember", .35, 6.0, 6.25, 4, 13)
     for i, (x0, x1, z0, z1) in enumerate(((2, 5, 5, 14.6), (17, 21, 3.4, 9), (20.5, 23.6, 1.6, 6))):
@@ -186,7 +186,7 @@ def drone_hull():
 
 
 def rotor():
-    m = Model(4)
+    m = Model(2)
     m.mid("carbon", .9, 7.6, 8.8, 7.1, 8.9)
     for a in range(0, 180, 45):
         m.box("rubber", 2.7, 13.3, 8.1, 8.28, 7.5, 8.5, ("y", a, (8, 8, 8)))
@@ -194,14 +194,14 @@ def rotor():
 
 
 def drone_gun():
-    m = Model(5)
+    m = Model(2)
     m.mid("carbon", 1.0, 6.6, 8.4, 5, 11).mid("armour", 1.2, 8.0, 8.9, 5.4, 12)
     return m.mid("armour", .34, 7.7, 8.1, 11, 19).mid("carbon", .34, 6.7, 7.1, 11, 18).mid("ember", .12, 7.15, 7.65, 11.6, 17.6)
 
 
 def bastion_hull():
     """The skirts of a cathedral: a low dark body, a plate raked over every leg."""
-    m = Model(2)
+    m = Model(1)
     m.mid("carbon", 9, 3, 9, -11, 27).mid("ember", 9.15, 6.0, 6.7, -9, 25).mid("carbon", 11, 9, 11.4, -12, 28).mid("ember", 5, 2.7, 3.1, -7, 23)
     for z in (-7, 8, 23):
         m.pair("armour", 8.4, 18, 10.6, 12.4, z - 5, z + 5, ("z", -22, (9, 11.5, z))).pair("armour", 9, 15.4, 12.2, 13.8, z - 3.6, z + 3.6, ("z", -26, (9, 12, z))).pair("ember", 12.6, 13.2, 12.2, 12.55, z - 4.4, z + 4.4, ("z", -22, (9, 11.5, z)))
@@ -215,7 +215,7 @@ def bastion_hull():
 
 def bastion_turret():
     """Two tall shells closing on a burning column, a crown of blades, guns as long as a bus."""
-    m = Model(2)
+    m = Model(1)
     m.mid("carbon", 6, 2, 7, -2, 16).rod("ember", 2.4, 6, 25, 8, 7).rod("glow", 1.2, 25, 27.4, 8, 7)
     for y in (9, 13.5, 18, 22.5):
         m.mid("carbon", 3.4, y, y + 1.1, 3.6, 10.4)
@@ -229,13 +229,13 @@ def bastion_turret():
 
 
 def rocket():
-    m = Model(4)
+    m = Model(2)
     return m.tube("armour", .9, 8, 4, 12).tube("ember", .7, 8, 12, 13.4).pair("park", .6, 2, 7.8, 8.2, 3.6, 5.6).mid("park", .2, 6, 10, 3.6, 5.6).tube("glow", .55, 8, 3.4, 4)
 
 
 def shard(seed):
     r = np.random.default_rng(seed)
-    m = Model(3)
+    m = Model(2)
     w, h, l = r.uniform(1, 2.6, 3)
     return m.mid("armour", w, 8 - h * .4, 8 + h * .4, 8 - l, 8 + l, decal={"up": "panel"}).mid("dark", w * .7, 8 - h * .7, 8 - h * .3, 8 - l * .8, 8 + l * .6)
 
@@ -247,11 +247,11 @@ PARTS = {"skitter_hull": skitter_hull(), "howler_hull": howler_hull(), "eye_calm
 # kind: health, armour (share of a hit the plating stops), speed m/s, turn deg/s, sight blocks, hearing 0..1, body height, thigh, shin, leg thickness,
 # scale of the hull, half width and half length of the hips, reach out of the feet, step trigger, ticks a step, damage, xp
 KINDS = [
-    ("skitter", 55, .0, 5.6, 260, 34, 1.0, .82, .88, 1.3, 1.25, 1.0, .22, .38, .86, .5, 4, 9, 20),
-    ("howler", 80, .1, 4.8, 220, 46, 1.3, 1.35, 1.1, 1.8, 1.3, 1.1, .22, .42, .82, .62, 5, 6, 45),
-    ("harrier", 60, .0, 7.4, 200, 52, .9, 6.0, 0, 0, 0, 1.15, 0, 0, 0, 0, 0, 5, 35),
-    ("warden", 420, .35, 2.7, 80, 56, .9, 1.95, 1.6, 2.35, 2.05, 1.4, .72, 1.0, 1.25, 1.0, 9, 8, 160),
-    ("bastion", 2200, .5, 1.9, 40, 72, 1.0, 4.1, 3.2, 4.9, 3.9, 2.2, 1.7, 2.1, 2.5, 1.8, 13, 14, 900),
+    ("skitter", 45, .0, 4.6, 260, 26, .8, .82, .88, 1.3, 1.25, 1.0, .22, .38, .86, .5, 4, 7, 20),
+    ("howler", 70, .0, 4.2, 220, 34, 1.0, 1.35, 1.1, 1.8, 1.3, 1.1, .22, .42, .82, .62, 5, 5, 45),
+    ("harrier", 45, .0, 5.6, 200, 38, .8, 6.0, 0, 0, 0, 1.15, 0, 0, 0, 0, 0, 4, 35),
+    ("warden", 360, .3, 2.4, 80, 42, .8, 1.95, 1.6, 2.35, 2.05, 1.4, .72, 1.0, 1.25, 1.0, 9, 7, 160),
+    ("bastion", 1700, .4, 1.9, 40, 60, 1.0, 4.1, 3.2, 4.9, 3.9, 2.2, 1.7, 2.1, 2.5, 1.8, 13, 10, 900),
 ]
 
 

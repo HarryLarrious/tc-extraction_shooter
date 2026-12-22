@@ -18,7 +18,6 @@ from modelkit import LL, ROOT, write
 
 MC = ROOT / "pack/assets/minecraft"
 INK, DIM, AMBER, RED, TEAL, PANEL = (232, 226, 208), (120, 120, 112), (240, 168, 64), (222, 66, 48), (96, 214, 222), (18, 20, 23)
-rng = np.random.default_rng(3)
 
 # five by seven, drawn for this: square shoulders, open counters
 BIG = {"0": "01110 10001 10011 10101 11001 10001 01110", "1": "00100 01100 00100 00100 00100 00100 01110", "2": "01110 10001 00001 00110 01000 10000 11111", "3": "11110 00001 00001 01110 00001 00001 11110",
@@ -144,12 +143,14 @@ def panel(w, h, slots, label=0):
     im = Image.new("RGBA", (256, 256))
     d = ImageDraw.Draw(im)
     base = np.zeros((h, w, 4), np.uint8)
-    base[..., :3] = np.array((30, 33, 36)) + rng.integers(-2, 3, (h, w, 1))
+    base[..., :3] = (52, 54, 60)
     base[..., 3] = 246
     im.paste(Image.fromarray(base, "RGBA"), (0, 0))
     d.rectangle((0, 0, w - 1, h - 1), outline=(10, 11, 12, 255))
-    d.rectangle((1, 1, w - 2, h - 2), outline=(62, 66, 68, 255))
-    d.rectangle((2, 2, w - 3, 14), fill=(20, 22, 24, 255))
+    d.rectangle((1, 1, w - 2, h - 2), outline=(34, 35, 41, 255))
+    d.line((1, 1, w - 3, 1), fill=(96, 98, 102, 255))
+    d.line((1, 1, 1, h - 3), fill=(96, 98, 102, 255))
+    d.rectangle((2, 2, w - 3, 14), fill=(38, 39, 45, 255))
     d.line((2, 15, w - 3, 15), fill=(*AMBER, 255))
     for x in range(w - 34, w - 6, 4):
         d.line((x, 12, x + 5, 5), fill=(*AMBER, 90))
@@ -158,11 +159,11 @@ def panel(w, h, slots, label=0):
     if label:
         d.line((6, label - 3, w - 7, label - 3), fill=(62, 66, 68, 255))
     for x, y in slots:
-        d.rectangle((x - 1, y - 1, x + 16, y + 16), fill=(17, 19, 21, 255))
-        d.line((x - 1, y - 1, x + 16, y - 1), fill=(8, 9, 10, 255))
-        d.line((x - 1, y + 16, x + 16, y + 16), fill=(66, 70, 72, 255))
-        d.line((x + 16, y - 1, x + 16, y + 16), fill=(46, 50, 53, 255))
-        d.point((x - 1, y - 1), fill=(*AMBER, 120))
+        d.rectangle((x - 1, y - 1, x + 16, y + 16), fill=(34, 35, 41, 255))
+        d.line((x - 1, y - 1, x + 15, y - 1), fill=(20, 20, 26, 255))
+        d.line((x - 1, y - 1, x - 1, y + 15), fill=(20, 20, 26, 255))
+        d.line((x, y + 16, x + 16, y + 16), fill=(84, 86, 90, 255))
+        d.line((x + 16, y, x + 16, y + 16), fill=(84, 86, 90, 255))
     return im
 
 
@@ -243,8 +244,6 @@ layout(std140) uniform GradeConfig {
 """ + IO + """
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; }
-
 vec3 bright(vec2 at) {
     vec3 c = texture(InSampler, at).rgb;
     return c * smoothstep(0.72, 1.0, luma(c));
@@ -272,7 +271,6 @@ void main() {
 
     float v = dot(mid * vec2(1.0, 0.86), mid * vec2(1.0, 0.86));
     c *= 1.0 - Mood.z * smoothstep(0.08, 0.52, v);
-    c += grain(gl_FragCoord.xy + floor(l * 97.0)) * 0.016;
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 """)

@@ -24,6 +24,7 @@ declare global "still %var(n)": num;      // 1 a practice target
 declare global "by %var(n)": str;         // who hit it last
 declare global "seen %var(n)": num;       // tick it last saw its foe
 declare global "rockets %var(n)": num;
+declare global "woke %var(n)": num;       // when it first saw the one it is fighting
 
 function initBrain(n: num) {
     global "mood %var(n)" = 0;
@@ -140,7 +141,8 @@ function alert(n: num) {
     line p: vec = global "botAt %var(n)";
     line at: loc = loc(p.x, p.y, p.z);
     line k = global "botKind %var(n)";
-    global "ready_ %var(n)" = now() + ([16, 24, 26, 34, 50])[k] as num;
+    global "ready_ %var(n)" = now() + ([26, 70, 44, 56, 60])[k] as num;
+    global "woke %var(n)" = now();
     global "botKick %var(n)" = vec(num.randomd(-0.2, 0.2), 0, num.randomd(-0.2, 0.2));
     if (k == 3) {
         hear("drone_alert", at, 70, 0.8, 2);
@@ -324,7 +326,7 @@ function fight(n: num, k: num, see: num, dist: num, spot: vec, foe: str) {
     if (k == 2) {
         // keep away, and scream
         if (t > global "ready_ %var(n)" && see == 1) {
-            global "ready_ %var(n)" = t + 260;
+            global "ready_ %var(n)" = t + 440;
             global "botDipV %var(n)" += 0.12;
             line at: loc = loc(p.x, p.y + 1, p.z);
             hear("howler_cry", at, 240, 1, 2);
@@ -338,7 +340,7 @@ function fight(n: num, k: num, see: num, dist: num, spot: vec, foe: str) {
                     }
                 }
             }
-            if (raidBots(spot, 70) < 9) {
+            if (raidBots(spot, 70) < 5) {
                 callHelp(spot);
             }
             return;
@@ -380,13 +382,13 @@ function fight(n: num, k: num, see: num, dist: num, spot: vec, foe: str) {
             }
             return;
         }
-        line shots = 8;
+        line shots = 6;
         if (k == 5) {
-            shots = 14;
+            shots = 10;
         }
         global "burst %var(n)" = shots;
-        global "burstAt %var(n)" = t + 18;       // the whine before it: time to get behind something
-        global "ready_ %var(n)" = t + 96;
+        global "burstAt %var(n)" = t + 24;       // the whine before it: time to get behind something
+        global "ready_ %var(n)" = t + 120;
         hear("spinup", loc(p.x, p.y, p.z), 60, 0.9, 0);
         return;
     }
@@ -394,7 +396,7 @@ function fight(n: num, k: num, see: num, dist: num, spot: vec, foe: str) {
         // too close: it stamps
         global "ready_ %var(n)" = t + 60;
         global "botDipV %var(n)" += 0.3;
-        explode(loc(p.x, global "botGround %var(n)" + 0.3, p.z), 5.5, 26, "", "a machine's foot");
+        explode(loc(p.x, global "botGround %var(n)" + 0.3, p.z), 4.5, 18, "", "a machine's foot");
         return;
     }
     if (dist > stand || see == 0) {
@@ -448,7 +450,7 @@ function leaping(n: num, foe: str) {
         global "leap %var(n)" = -1;
         global "botVel %var(n)" = vec(0, 0, 0);
         global "botDipV %var(n)" = 0.14;
-        global "ready_ %var(n)" = now() + 34;
+        global "ready_ %var(n)" = now() + 48;
         global "turnBias %var(n)" = 0 - global "turnBias %var(n)";
         line steps: list[num] = [];
         repeat (line i to 4) {
@@ -534,9 +536,9 @@ function flyBot(n: num, mood: num, see: num, dist: num, spot: vec) {
                 botShot(n, 3, global "foe %var(n)", 0);
             }
         } else if (see == 1 && t > global "ready_ %var(n)" && dist < 42) {
-            global "burst %var(n)" = 4;
+            global "burst %var(n)" = 3;
             global "burstAt %var(n)" = t + 8;
-            global "ready_ %var(n)" = t + 52;
+            global "ready_ %var(n)" = t + 74;
         }
     }
 }
@@ -566,9 +568,11 @@ function botShot(n: num, k: num, foe: str, side: num) {
     line from: loc = loc(gun.x, gun.y, gun.z);
     line h: loc = global "at %var(foe)";
     line aimAt: loc = towards(from, loc(h.x, h.y + 1.0, h.z));
-    line spread = 1.5 + global "speed %var(foe)" * 13;
+    // it needs two seconds on you before it shoots straight, and never does while you run
+    line settle = 1 - num.min(1, (now() - global "woke %var(n)") / 60);
+    line spread = 1.5 + settle * 6 + global "speed %var(foe)" * 14;
     if (global "low %var(foe)" == 1) {
-        spread += 0.9;
+        spread += 1;
     }
     if (global "sky" == "storm") {
         spread += 1;
@@ -637,7 +641,7 @@ process rocket(x: num, y: num, z: num, tx: num, ty: num, tz: num, late: num) {
         wait(1);
     }
     removeEnts([ent]);
-    explode(loc(tx, g + 0.4, tz), 5, 42, "", "a Bastion's rocket");
+    explode(loc(tx, g + 0.4, tz), 4.5, 32, "", "a Bastion's rocket");
 }
 
 function nameOfBot(k: num): str { return (["Skitter", "Howler", "Harrier", "Warden", "Bastion"])[k] as str; }

@@ -217,7 +217,7 @@ function shopSell(i: num) {
     if (e == "") {
         return;
     }
-    saved "coins %uuid" += worthOf(part(e, ":", 1)) * num.max(1, partNum(e, ":", 2));
+    saved "coins %uuid" += sellPrice(e);
     saved "bag %uuid"[i] = "";
     drawSlot(i);
     inside("ui_buy", 0.5);

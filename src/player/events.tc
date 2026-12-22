@@ -10,21 +10,20 @@ playerevent join {
         global "botAlive" = now();
         openPlot();
     }
-    // a new raider gets something to start with
+    // a new raider
     if (!var.isType(saved "bag %uuid", type="List")) {
         saved "bag %uuid" = padded([], 36);
-        saved "bag %uuid"[1] = "rook:1:14";
-        saved "bag %uuid"[3] = "bandage:3";
-        saved "stash %uuid" = ["latch:1:10", "ammo_medium:60", "ammo_light:60", "shield_cell:2", "frag:1"];
-        saved "coins %uuid" = 1500;
+        saved "stash %uuid" = padded([], 135);
+        saved "stash %uuid"[1] = "shield_cell:2";
+        saved "stash %uuid"[2] = "frag:2";
+        saved "coins %uuid" = 1000;
         saved "xp %uuid" = 0;
         saved "pack %uuid" = 0;
-        saved "plate %uuid" = 1;
+        saved "plate %uuid" = 0;
         saved "tune %uuid" = [0, 0, 0, 0, 0, 0, 0];
         saved "raids %uuid" = 0;
         saved "outs %uuid" = 0;
         saved "jobs %uuid" = ["kill1:6:0:500", "open:8:0:420", "out:1:0:450"];
-        saved "bag %uuid"[4] = "ammo_light:45";
     }
     saved "bag %uuid" = padded(saved "bag %uuid", 36);
     saved "stash %uuid" = padded(saved "stash %uuid", 135);
@@ -60,11 +59,16 @@ playerevent join {
     default.setInstantRespawn(instantRespawn="Enable");
     default.clearInventory();
     default.disableBlockModification();
-    default.setMovementAttribute(1, attr="Step height");
+    default.setMovementAttribute(0.6, attr="Step height");
+    default.setPvPAllowed(pvp="Disable");
     default.setNameTagVisible(visible="Disable");
+    makeGunBase();
+    // swings end at once: a gun must not jump when you press the aim button
+    default.givePotionEffect(pot("Haste", 4, 1000000), showIcon="False", particles="None");
     sendPack();
     toHub();
     global "ready %uuid" = 1;
+    global "signsAt" = now() + 120;
     start playerLoop();
 }
 
@@ -178,12 +182,18 @@ process playerLoop() {
             strideTick(moved);
             if (beat % 10 == 0) {
                 airTick();
+                if (place == "hub") {
+                    hubPrompt();
+                }
             }
             if (beat % 2 == 0) {
                 drawHud();
             }
             if (beat % 4 == 0) {
                 drawCompass();
+            }
+            if (beat % 12 == 0 && now() - global "lastHurt %uuid" > 200 && global "sh %uuid" < shieldMax() * 0.5) {
+                global "sh %uuid" += 1;          // left alone, a plate charges itself half way
             }
             if (beat % 20 == 0) {
                 drawClock();
@@ -245,12 +255,10 @@ lscancel playerevent rightClick {
         }
         return;
     }
-    if (place == "hub") {
-        if (mayShoot_() == 0) {
-            global "clickAt %uuid" = now() + 8;
-            hubClick();
-            return;
-        }
+    if (place == "hub" && mayShoot_() == 0) {
+        global "clickAt %uuid" = now() + 8;
+        hubClick();
+        return;
     }
     if (place != "raid" && place != "hub") {
         return;
@@ -315,6 +323,13 @@ function mayShoot_(): num {
 
 lscancel playerevent leftClick {
     event.cancel();
+    if (global "place %uuid" == "hub" && mayShoot_() == 0) {
+        if (global "menu %uuid" == "" && now() > global "clickAt %uuid") {
+            global "clickAt %uuid" = now() + 8;
+            hubClick();
+        }
+        return;
+    }
     if (global "menu %uuid" == "" && global "reload %uuid" == 0 && heldGun() > 0) {
         aim(1 - global "ads %uuid");
     }
@@ -349,10 +364,11 @@ lscancel playerevent dropItem {
 
 // Minecraft's own damage only counts for falls, water and fire
 lscancel playerevent takeDamage {
+    event.cancel();
     if (global "place %uuid" == "raid") {
         line c: str = event.damageCause;
         if (c == "fall") {
-            hurt(default.uuid, event.damage * 6, "", "a long drop");
+            hurt(default.uuid, event.damage * 4, "", "a long drop");
         } else if (c == "drowning" || c == "lava" || c == "fire" || c == "hot_floor" || c == "fire_tick") {
             hurt(default.uuid, event.damage * 4, "", "the surface itself");
         }

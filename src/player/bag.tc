@@ -25,11 +25,27 @@ function nameOfItem(id: str): str {
     return itemNames()[itemNo(id)] as str;
 }
 
-/** What the trader pays for one. */
+/** What the trader pays for a whole entry: standard issue nothing, used supplies little. */
+function sellPrice(e: str): num {
+    line id = part(e, ":", 1);
+    if (id == "" || part(e, ":", 4) == "issue") {
+        return 0;
+    }
+    line w = worthOf(id) * num.max(1, partNum(e, ":", 2));
+    if (gunNo(id) == 0) {
+        line kind: str = itemKinds()[itemNo(id)] as str;
+        if (kind == "ammo" || id == "bandage" || id == "shield_cell") {
+            w = w * 0.2;
+        }
+    }
+    return num.floor(w);
+}
+
+/** What one is worth. */
 function worthOf(id: str): num {
     line g = gunNo(id);
     if (g > 0) {
-        return num.floor((gunCosts()[g] as num) * 0.4);
+        return num.floor((gunCosts()[g] as num) * 0.2);
     }
     return itemWorth()[itemNo(id)] as num;
 }
@@ -75,8 +91,12 @@ function drawEntry(e: str, note: str): item {
         it = it.setStackSize(num.clamp(count, 1, 99));
         it = it.setMaxStackSize(99);
     }
-    line w = worthOf(id) * num.max(1, count);
-    lore.append(mini("<!i><#F0A840>" + w + " <#8A8A80>marks"));
+    line w = sellPrice(e);
+    if (part(e, ":", 4) == "issue") {
+        lore.append(mini("<!i><#8A8A80>Standard issue"));
+    } else {
+        lore.append(mini("<!i><#F0A840>" + w + " <#8A8A80>marks"));
+    }
     if (note != "") {
         lore.append(mini("<!i>" + note));
     }
@@ -95,7 +115,17 @@ function drawSlot(i: num) {
         default.setItemInSlot(shutSlot(), i);
         return;
     }
-    default.setItemInSlot(drawEntry(saved "bag %uuid"[i] as str, ""), i);
+    line e = saved "bag %uuid"[i] as str;
+    if (e == "" && i <= 9) {
+        // a client with nothing in hand doesn't say it clicked the air: hold something unseen
+        default.setItemInSlot(item("paper").setModel("ll:blank").setName(mini("")).setTooltipVisible(tooltip="Disable"), i);
+        return;
+    }
+    default.setItemInSlot(drawEntry(e, ""), i);
+    if (i <= 2) {
+        line id = part(e, ":", 1);
+        default.setItemInSlot(global "gunBase %uuid".setModel("ll:" + id).setModelDataNumbers(0).setName(mini("<!i><" + colourOf(id) + ">" + nameOfItem(id))), i);
+    }
 }
 
 function drawBag() {
@@ -201,7 +231,7 @@ function bagWorth(): num {
     line w = 0;
     for (line e of saved "bag %uuid") {
         if ((e as str) != "") {
-            w += worthOf(part(e as str, ":", 1)) * num.max(1, partNum(e as str, ":", 2));
+            w += sellPrice(e as str);
         }
     }
     return w;

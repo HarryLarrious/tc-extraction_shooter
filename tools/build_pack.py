@@ -61,7 +61,7 @@ def check():
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(fix(p.read_text()))
         jobs = []
-        for p in sorted((PACK / "assets/ll/shaders/post").iterdir()):
+        for p in sorted((PACK / "assets/minecraft/shaders/core").iterdir()) + sorted((PACK / "assets/ll/shaders/post").iterdir()):
             src = t / p.name
             src.write_text(fix(p.read_text()))
             flags = FLAGS.get(p.stem, [])
