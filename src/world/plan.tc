@@ -1,0 +1,239 @@
+// What stands where, from the seed: sites on a jittered grid, lifts between
+// them, craters, and the roads that join everything up.
+
+declare global "rollN": num;
+
+/** The next seeded random number, 0..1. */
+function roll(): num {
+    global "rollN" += 1;
+    line h = (global "rollN" * 1291 + global "seed" * 131 + 4513) % 65521;
+    h = (h * h + 4071) % 65521;
+    h = (h * h + 17) % 65521;
+    return h / 65521;
+}
+
+function rollIn(a: num, b: num): num {
+    return a + (b - a) * roll();
+}
+
+/** A shuffled copy, by the seed. */
+function mixed(l: list): list {
+    line from: list = l;
+    line out: list = [];
+    while (from.len() > 0) {
+        line i = num.min(from.len(), num.floor(roll() * from.len()) + 1);
+        out.append(from[i]);
+        from.remove(i);
+    }
+    return out;
+}
+
+function siteNames(kind: str): list {
+    if (kind == "wreck") { return ["The Long Fall", "Hull Nineteen"]; }
+    if (kind == "array") { return ["Listening Hill", "The Deaf Ear"]; }
+    if (kind == "towers") { return ["Quarry Heights", "Tenement Row"]; }
+    if (kind == "refinery") { return ["Cinder Works", "Old Tallow"]; }
+    if (kind == "depot") { return ["Terminus", "Sidings"]; }
+    if (kind == "colossus") { return ["The Kneeling One", "Saint Iron"]; }
+    if (kind == "bunker") { return ["Vault Marrow", "Cold Store"]; }
+    if (kind == "hamlet") { return ["Lowmarket", "Ashby End", "Nettle Cross", "Mercy"]; }
+    return ["Lift Amber", "Lift Birch", "Lift Cobalt", "Lift Dusk", "Lift Ember", "Lift Flint", "Lift Gale"];
+}
+
+/** Flat radius of a site's pad. */
+function siteRadius(kind: str): num {
+    if (kind == "lift") { return 10; }
+    if (kind == "bunker") { return 18; }
+    if (kind == "hamlet") { return 26; }
+    if (kind == "wreck") { return 30; }
+    return 28;
+}
+
+/** Room for a site at x, z that far from the others? */
+function roomAt(x: num, z: num, gap: num): num {
+    for (line p of global "sites") {
+        line s: list = p as list;
+        line dx = x - (s[2] as num);
+        line dz = z - (s[4] as num);
+        if (dx * dx + dz * dz < gap * gap) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Put a site near x, z: the most level spot of a few tries, above the water. */
+function addSite(kind: str, x: num, z: num, spread: num, name: str) {
+    line r = siteRadius(kind);
+    line best = 9999;
+    line bx = x;
+    line bz = z;
+    line by = 62;
+    repeat (12) {
+        line px = num.clamp(num.round(x + rollIn(-1 * spread, spread)), 130, 870);
+        line pz = num.clamp(num.round(z + rollIn(-1 * spread, spread)), 130, 870);
+        line hs: list[num] = [rawHeight(px, pz), rawHeight(px + r, pz), rawHeight(px - r, pz), rawHeight(px, pz + r), rawHeight(px, pz - r)];
+        line lo = 999;
+        line hi = 0;
+        line sum = 0;
+        for (line v of hs) {
+            lo = num.min(lo, v as num);
+            hi = num.max(hi, v as num);
+            sum += v as num;
+        }
+        line cost = hi - lo + num.max(0, 58 - lo) * 4 + num.max(0, hi - 100) * 0.6;
+        if (roomAt(px, pz, r + 58) == 0) {
+            cost += 400;
+        }
+        if (cost < best) {
+            best = cost;
+            bx = px;
+            bz = pz;
+            by = num.max(60, num.round(sum / 5));
+        }
+    }
+    global "sites".append([kind, bx, by, bz, r, num.floor(roll() * 4), name]);
+}
+
+function planWorld() {
+    global "rollN" = 0;
+    global "sites" = [];
+    global "craters" = [];
+    global "roadTiles" = {};
+    line cs: list = [];
+    repeat (7) {
+        cs.append([num.round(rollIn(140, 860)), num.round(rollIn(140, 860)), num.round(rollIn(16, 38))]);
+    }
+    global "craters" = cs;
+    // nine big sites on a 3 x 3 grid, each kind at least once
+    line kinds = mixed(["wreck", "array", "towers", "refinery", "depot", "colossus", "bunker", "towers", "hamlet"]);
+    line used: dict[num] = {};
+    repeat (line i to 9) {
+        line kind = kinds[i] as str;
+        line n = 1;
+        if (used.hasKeys(kind)) {
+            n = used[kind] + 1;
+        }
+        used[kind] = n;
+        line gx = 230 + ((i - 1) % 3) * 270;
+        line gz = 230 + num.floor((i - 1) / 3) * 270;
+        addSite(kind, gx, gz, 62, siteNames(kind)[n] as str);
+        wait(1);
+    }
+    // hamlets and bunkers fill the gaps, then the lifts
+    repeat (line i to 3) {
+        line n = i + 1;
+        addSite("hamlet", 230 + 135 + (i % 2) * 270, 230 + 135 * i, 70, siteNames("hamlet")[n] as str);
+    }
+    line lifts = mixed([[190, 370], [365, 165], [640, 175], [840, 400], [815, 690], [500, 850], [185, 700]]);
+    repeat (line i to 7) {
+        line l: list = lifts[i] as list;
+        addSite("lift", l[1] as num, l[2] as num, 45, siteNames("lift")[i] as str);
+        wait(1);
+    }
+    planRoads();
+}
+
+/** Join every site to the nearest one already joined. */
+function planRoads() {
+    line all = global "sites";
+    repeat (line i to all.len()) {
+        if (i > 1) {
+            line a: list = all[i] as list;
+            line best = 9999999;
+            line near = 1;
+            repeat (line j to i - 1) {
+                line b: list = all[j] as list;
+                line dx = (a[2] as num) - (b[2] as num);
+                line dz = (a[4] as num) - (b[4] as num);
+                line d = dx * dx + dz * dz;
+                if (d < best) {
+                    best = d;
+                    near = j;
+                }
+            }
+            layRoad(a, all[near] as list, i);
+            wait(1);
+        }
+    }
+}
+
+/** A road from site a to site b: a bowed line whose height follows the land,
+    evened out so it is never steep. Its points go into the tiles they touch. */
+function layRoad(a: list, b: list, salt: num) {
+    line ax = a[2] as num;
+    line az = a[4] as num;
+    line bx = b[2] as num;
+    line bz = b[4] as num;
+    line dx = bx - ax;
+    line dz = bz - az;
+    line far = num.root(dx * dx + dz * dz);
+    line n = num.ceil(far / 3);
+    line xs: list[num] = [];
+    line zs: list[num] = [];
+    line hs: list[num] = [];
+    line bow = rollIn(-0.16, 0.16) * far;
+    repeat (line i to n) {
+        line t = (i - 1) / (n - 1);
+        line s = num.sin(t * 180);
+        line off = s * bow + s * (noise(i * 3, salt * 50, 90, 2, 31) - 0.5) * 70;
+        line x = ax + dx * t - dz / far * off;
+        line z = az + dz * t + dx / far * off;
+        xs.append(x);
+        zs.append(z);
+        hs.append(num.max(59, rawHeight(x, z)));
+    }
+    // even it out, with its ends on the pads
+    repeat (3) {
+        line out: list[num] = [];
+        repeat (line i to n) {
+            line sum = 0;
+            line c = 0;
+            line k = i - 7;
+            while (k <= i + 7) {
+                if (k < 1) {
+                    sum += a[3] as num;
+                } else if (k > n) {
+                    sum += b[3] as num;
+                } else {
+                    sum += hs[k] as num;
+                }
+                c += 1;
+                k += 1;
+            }
+            out.append(sum / c);
+        }
+        hs = out;
+    }
+    line ra = a[5] as num;
+    line rb = b[5] as num;
+    repeat (line i to n) {
+        line x = xs[i] as num;
+        line z = zs[i] as num;
+        line da = num.root((x - ax) * (x - ax) + (z - az) * (z - az));
+        line db = num.root((x - bx) * (x - bx) + (z - bz) * (z - bz));
+        if (da > ra - 2 && db > rb - 2) {
+            line y = hs[i] as num;
+            line ta = smooth((da - ra) / 24);
+            line tb = smooth((db - rb) / 24);
+            y = (a[3] as num) * (1 - ta) + y * ta;
+            y = (b[3] as num) * (1 - tb) + y * tb;
+            line p = vec(x, y, z);
+            line t1 = num.floor((x - 14) / 16);
+            line t2 = num.floor((x + 14) / 16);
+            line u1 = num.floor((z - 14) / 16);
+            line u2 = num.floor((z + 14) / 16);
+            for (line tx of range(t1, t2)) {
+                for (line tz of range(u1, u2)) {
+                    line key = tileKey(tx as num, tz as num);
+                    line l: list = [];
+                    if (global "roadTiles".hasKeys(key)) {
+                        l = global "roadTiles"[key] as list;
+                    }
+                    l.append(p);
+                    global "roadTiles"[key] = l;
+                }
+            }
+        }
+    }
+}

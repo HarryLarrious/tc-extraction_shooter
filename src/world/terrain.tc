@@ -1,0 +1,155 @@
+// The shape of the surface. Every column's height is worked out on its own from
+// seeded noise (terrainAt), so any tile can be built in any order. The plot is
+// 1001 x 1001: x and z 0..1000.
+//
+// On top of the raw land: sites sit on levelled pads, roads cut and bank their
+// way between them, rivers follow the middle line of a noise field, craters are
+// punched in, and the rim of the plot rises into mountains that nobody can climb.
+
+declare global "seed": num;
+declare global "sites": list;            // [kind, x, y, z, flat radius, quarter turns, name]
+declare global "craters": list;          // [x, z, radius]
+declare global "roadTiles": dict;        // "tx tz" -> [vec, ...] road points near the tile
+
+/** The lowest solid block of the surface: the hub is under it. */
+function floorY(): num { return 48; }
+function waterY(): num { return 56; }
+
+/** Noise 0..1 with features about `size` blocks across. */
+function noise(x: num, z: num, size: num, octaves: num, salt: num): num {
+    return num.getNoise(loc(x * 10 / size, 0, z * 10 / size), 0.1, octaves, 2, 0.5, global "seed" + salt, returnType="Simplex", dimensions="3D");
+}
+
+function smooth(t: num): num {
+    line c = num.clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+}
+
+/** How dry a place is, 0..1: above 0.6 mesas, 0.5 to 0.6 sand. */
+function drynessAt(x: num, z: num): num {
+    return num.clamp((noise(x, z, 420, 2, 21) - 0.5) * 1.5 + 0.5, 0, 1);
+}
+
+/** The land before sites and roads. */
+function rawHeight(x: num, z: num): num {
+    line wx = x + (noise(x, z, 120, 2, 1) - 0.5) * 60;
+    line wz = z + (noise(x, z, 120, 2, 2) - 0.5) * 60;
+    line broad = noise(wx, wz, 460, 3, 3);
+    line hill = noise(wx, wz, 120, 5, 4);
+    line ridge = 1 - num.abs(2 * noise(wx, wz, 250, 5, 5) - 1);
+    line mount = smooth((broad - 0.5) / 0.22);
+    line dry = drynessAt(x, z);
+    line h = 55 + broad * 13 + (hill - 0.5) * 22 + mount * ridge * ridge * ridge * 74;
+    if (dry > 0.5) {
+        // dunes, then stepped mesas further in
+        line d = smooth((dry - 0.5) / 0.06) * (1 - smooth((dry - 0.6) / 0.05));
+        if (d > 0) {
+            line wave = 1 - num.abs(num.sin((wx * 0.8 + wz * 0.45) * 7 + hill * 150));
+            h = h * (1 - 0.5 * d) + (61 + wave * 9 * (0.4 + hill)) * 0.5 * d;
+        }
+        line m = smooth((dry - 0.6) / 0.05);
+        if (m > 0) {
+            line up = 61 + num.clamp((noise(wx, wz, 150, 4, 6) - 0.42) * 190, 0, 52);
+            line step = num.floor(up / 11);
+            line part = up / 11 - step;
+            line mesa = step * 11 + 11 * smooth((part - 0.68) / 0.3) + part * 2;
+            h = h * (1 - m) + mesa * m;
+        }
+    }
+    // rivers: where a slow noise field crosses its middle
+    line rv = num.abs(noise(wx, wz, 520, 2, 9) - 0.5) * 100;
+    if (rv < 9) {
+        line bed = 51 + rv * rv * 0.18;
+        line near = 1 - smooth((rv - 1.6) / 7);
+        h = h * (1 - near) + num.min(h, bed + 1) * near;
+    }
+    // the rim of the plot
+    line edge = num.min(num.min(x, z), num.min(1000 - x, 1000 - z));
+    line rim = smooth(1 - edge / (62 + 46 * broad));
+    if (rim > 0) {
+        h += rim * (46 + 58 * ridge);
+    }
+    for (line c of global "craters") {
+        line k: list = c as list;
+        line dx = x - (k[1] as num);
+        line dz = z - (k[2] as num);
+        line r = k[3] as num;
+        line d2 = num.root(dx * dx + dz * dz) / r + (hill - 0.5) * 0.35;
+        if (d2 < 1.6) {
+            if (d2 < 1) {
+                h += (d2 * d2 - 0.62) * r * 0.42;
+            } else {
+                line lip = 1 - (d2 - 1) / 0.6;
+                h += 0.38 * r * 0.42 * lip * lip;
+            }
+        }
+    }
+    return num.clamp(h, 50, 205);
+}
+
+/** Pads and roads, for the sites and road points that reach this tile. */
+function shaped(x: num, z: num, h: num, pads: list, roads: list): num {
+    line y = h;
+    for (line p of pads) {
+        line s: list = p as list;
+        line dx = x - (s[2] as num);
+        line dz = z - (s[4] as num);
+        line d = num.max(num.abs(dx), num.abs(dz)) * 0.55 + num.root(dx * dx + dz * dz) * 0.45;
+        line r = s[5] as num;
+        if (d < r + 26) {
+            line t = smooth((d - r) / 26);
+            y = (s[3] as num) * (1 - t) + y * t;
+        }
+    }
+    line best = 999;
+    line ry = 0;
+    for (line q of roads) {
+        line v: vec = q as vec;
+        line dx = x - v.x;
+        line dz = z - v.z;
+        line d = dx * dx + dz * dz;
+        if (d < best) {
+            best = d;
+            ry = v.y;
+        }
+    }
+    if (best < 170) {
+        line t = smooth((num.root(best) - 3.2) / 9);
+        y = ry * (1 - t) + y * t;
+    }
+    return y;
+}
+
+function tileKey(tx: num, tz: num): str {
+    return "%var(tx) %var(tz)";
+}
+
+/** The sites whose pads reach tile tx, tz. */
+function padsNear(tx: num, tz: num): list {
+    line out: list = [];
+    line cx = tx * 16 + 8;
+    line cz = tz * 16 + 8;
+    for (line p of global "sites") {
+        line s: list = p as list;
+        line reach = (s[5] as num) + 40;
+        if (num.abs(cx - (s[2] as num)) < reach && num.abs(cz - (s[4] as num)) < reach) {
+            out.append(s);
+        }
+    }
+    return out;
+}
+
+function roadsNear(tx: num, tz: num): list {
+    line key = tileKey(tx, tz);
+    if (global "roadTiles".hasKeys(key)) {
+        return global "roadTiles"[key] as list;
+    }
+    return [];
+}
+
+/** The finished ground height at a column (what a robot or a drop is put on). */
+function terrainAt(x: num, z: num): num {
+    line tx = num.floor(x / 16);
+    line tz = num.floor(z / 16);
+    return num.floor(shaped(x, z, rawHeight(x, z), padsNear(tx, tz), roadsNear(tx, tz)));
+}

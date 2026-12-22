@@ -1,0 +1,25 @@
+playerevent command {
+    line w = event.commandArguments;
+    line cmd: str = w[1] as str;
+    if (cmd == "gen") {
+        line s = num.random(1, 60000);
+        if (w.len() >= 2) { s = num.parse(w[2] as str); }
+        start buildWorld(s);
+    } else if (cmd == "tp") {
+        default.teleport(loc(num.parse(w[2] as str), num.parse(w[3] as str), num.parse(w[4] as str), num.parse(w[6] as str), num.parse(w[5] as str)));
+        default.setToCreativeMode();
+        default.setFlying(flying="Enable");
+    } else if (cmd == "state") {
+        line a = global "worldState";
+        line b = global "worldDone";
+        line c = game.cpuUsage;
+        line d = global "sites";
+        line ms = num.round(global "tickMs" * 10) / 10;
+        line rate = num.round(global "genRate");
+        default.sendMessage("STATE %var(a) %var(b) cpu %var(c) tick %var(ms)ms rate %var(rate)");
+        if (w.len() >= 2) { default.sendMessage("SITES %var(d)"); }
+    } else if (cmd == "halt") {
+        global "worldId" += 1;
+        global "worldState" = "none";
+    }
+}
