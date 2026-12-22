@@ -63,7 +63,7 @@ function rockAt(kind: num, y: num, shift: num): str {
 /** 1 meadow, 2 pine wood, 3 mesa, 4 sand, 5 snow, 6 ash. */
 function biomeAt(x: num, z: num, h: num, dry: num, wet: num): num {
     line j = num.randomd(-0.02, 0.02);
-    if (h > 116 + j * 200) {
+    if (h > 112 + j * 200 && (dry < 0.5 || h > 145)) {
         return 5;
     }
     for (line c of global "craters") {
@@ -167,6 +167,13 @@ function buildTile(tx: num, tz: num, me: num) {
         if (global "worldId" != me) {
             return;
         }
+        line runX = x0;
+        line runH = 0;
+        line runK = 1;
+        line capX = x0;
+        line capH = 0;
+        line caps: list[str] = [];
+        line plants: list = [];
         repeat (line i to w + 1) {
             line at = j * 18 + i + 1;
             line h = hs[at] as num;
@@ -194,8 +201,11 @@ function buildTile(tx: num, tz: num, me: num) {
                 line rz = z - v.z;
                 road = num.min(road, rx * rx + rz * rz);
             }
-            // rock up to the soil: banded where a cliff shows it
+            // rock up to the soil: banded where a cliff shows it. Flat columns wait
+            // in a run that is filled when it ends.
             line from = under + 1;
+            line cap: str = topOf(kind, patch);
+            line flat = 0;
             if (h - low >= 3) {
                 line y = num.max(from, low - 1);
                 if (y > from) {
@@ -206,22 +216,25 @@ function buildTile(tx: num, tz: num, me: num) {
                     fill(rockAt(rock, y, shift), x, y, z, x, e, z);
                     y = e + 1;
                 }
-            } else if (h - 3 >= from) {
-                fill("stone", x, from, z, x, h - 3, z);
+            } else {
+                flat = 1;
             }
-            line cap: str = topOf(kind, patch);
+            if (flat == 0 || h != runH || kind != runK) {
+                closeRun(runX, x - 1, z, from, runH, runK);
+                runH = 0;
+                if (flat == 1) {
+                    runX = x;
+                    runH = h;
+                    runK = kind;
+                }
+            }
             if (slope >= 3) {
                 cap = rockAt(rock, h, shift);
                 if (rock <= 2 && num.randomd(0, 1) < 0.3) {
                     cap = "mossy_cobblestone";
                 }
-            } else {
-                if (h - low < 3) {
-                    fill(underOf(kind), x, num.max(from, h - 2), z, x, h - 1, z);
-                }
-                if (slope == 2 && num.randomd(0, 1) < 0.5 && kind != 5) {
-                    cap = rockAt(rock, h, shift);
-                }
+            } else if (slope == 2 && num.randomd(0, 1) < 0.5 && kind != 5) {
+                cap = rockAt(rock, h, shift);
             }
             if (h < waterY()) {
                 cap = (["gravel", "sand", "clay", "mud", "gravel"])[num.floor(patch * 4.99) + 1] as str;
@@ -243,14 +256,39 @@ function buildTile(tx: num, tz: num, me: num) {
             } else if (road < 24 && num.randomd(0, 1) < 0.55) {
                 cap = "coarse_dirt";
             }
-            fill(cap, x, h, z, x, h, z);
-            if (h >= waterY() && road >= 14 && slope < 3) {
-                top = num.max(top, grow(kind, cap, x, h, z, patch));
+            caps.append(cap);
+            line n = caps.len();
+            if (n > 1 && (h != capH || cap != (caps[n - 1] as str))) {
+                fill(caps[n - 1] as str, capX, capH, z, x - 1, capH, z);
+                capX = x;
+            } else if (n == 1) {
+                capX = x;
             }
+            capH = h;
+            if (h >= waterY() && road >= 14 && slope < 3) {
+                plants.append([kind, cap, x, h, z, patch]);
+            }
+        }
+        closeRun(runX, x0 + w, z0 + j - 1, under + 1, runH, runK);
+        fill(caps[caps.len()] as str, capX, capH, z0 + j - 1, x0 + w, capH, z0 + j - 1);
+        for (line g of plants) {
+            line q: list = g as list;
+            top = num.max(top, grow(q[1] as num, q[2] as str, q[3] as num, q[4] as num, q[5] as num, q[6] as num));
         }
     }
     game.setBiome(loc(x0, floorY(), z0), loc(x0 + w, 255, z0 + d), biomeName(biomeAt(x0 + 8, z0 + 8, 80, drynessAt(x0 + 8, z0 + 8), noise(x0 + 8, z0 + 8, 300, 2, 22))));
     saved "tileTop"[key] = num.max(top, waterY());
+}
+
+/** Rock and soil under a run of columns of one height. */
+function closeRun(x1: num, x2: num, z: num, from: num, h: num, kind: num) {
+    if (h == 0 || x2 < x1) {
+        return;
+    }
+    if (h - 3 >= from) {
+        fill("stone", x1, from, z, x2, h - 3, z);
+    }
+    fill(underOf(kind), x1, num.max(from, h - 2), z, x2, h - 1, z);
 }
 
 function biomeName(kind: num): str {
