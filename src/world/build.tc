@@ -33,7 +33,7 @@ function pace() {
 declare global "tickMs": num;
 
 /** The most work two ticks may hold, however idle the node looks. */
-function genCap(): num { return 9000; }
+function genCap(): num { return 16000; }
 
 function fill(b: str, x1: num, y1: num, z1: num, x2: num, y2: num, z2: num) {
     game.setRegion(b as item, loc(x1, y1, z1), loc(x2, y2, z2));
@@ -520,6 +520,22 @@ function spire(x: num, h: num, z: num): num {
     return h + tall;
 }
 
+declare global "tilesDone": num;
+
+/** Every third tile. The three share one allowance (pace). */
+process tileWorker(k: num, me: num) {
+    line n = k - 1;
+    while (n < 3969) {
+        buildTile(n % 63, num.floor(n / 63), me);
+        if (global "worldId" != me) {
+            return;
+        }
+        global "tilesDone" += 1;
+        n += 3;
+        wait(1);
+    }
+}
+
 /** Build the whole surface for a seed. Everybody on it must have left. */
 process buildWorld(seed: num) {
     global "worldId" += 1;
@@ -535,15 +551,16 @@ process buildWorld(seed: num) {
     global "work" = 0;
     global "genRate" = 2500;
     global "tickMs" = 50;
-    repeat (line j to 63) {
-        repeat (line i to 63) {
-            buildTile(i - 1, j - 1, me);
-            wait(1);
-            if (global "worldId" != me) {
-                return;
-            }
+    global "tilesDone" = 0;
+    repeat (line k to 3) {
+        start tileWorker(k, me);
+    }
+    while (global "tilesDone" < 3969) {
+        wait(20);
+        global "worldDone" = global "tilesDone" / 3969 * 0.94;
+        if (global "worldId" != me) {
+            return;
         }
-        global "worldDone" = j / 63 * 0.94;
     }
     line secs = num.round((game.ticksSinceStartup - t0) / 20);
     global "worldState" = "ready";
